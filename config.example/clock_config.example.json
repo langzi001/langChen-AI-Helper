@@ -1,0 +1,9 @@
+{
+  "workDays": ["周一", "周二", "周三", "周四", "周五"],
+  "workStart": "09:00",
+  "workEnd": "18:00",
+  "fontColor": "#FFFFFF",
+  "bgColor": "#1E293B",
+  "payday": 10,
+  "dailyIncome": 500
+}

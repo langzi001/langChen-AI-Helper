@@ -1,0 +1,656 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using AIHelper.Common;
+using AIHelper.Services;
+
+namespace AIHelper.Pet;
+
+/// <summary>
+/// per-pixel alpha 分层窗口基类：用 UpdateLayeredWindow 实现真 alpha 透明，
+/// 边缘不再与品红透明键混合，从根上消除紫色边。
+/// 子类 override Render()，内部调用 RenderFrame(draw => { ... })。
+/// </summary>
+public class AlphaForm : Form
+{
+    private Bitmap? _canvas;
+    private Graphics? _g;
+
+    /// <summary>整体透明度 0~1（对应分层窗口的 SourceConstantAlpha）。</summary>
+    public double AlphaOpacity { get; set; } = 1.0;
+
+    public AlphaForm()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+        Shown += (s, e) => Render();
+    }
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= 0x00080000; // WS_EX_LAYERED（per-pixel alpha 透明）
+            cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW（不进任务栏 & 不进 Alt+Tab）
+            return cp;
+        }
+    }
+
+    /// <summary>渲染一帧。子类必须 override。</summary>
+    public virtual void Render() { }
+
+    /// <summary>清空画布 → draw 回调绘制 → 提交分层窗口。</summary>
+    protected void RenderFrame(Action<Graphics> draw)
+    {
+        EnsureCanvas();
+        var g = _g!;
+        g.Clear(Color.Transparent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        draw(g);
+        SubmitCanvas();
+    }
+
+    /// <summary>仅重新提交当前画布（用于拖动/移动位置，不重绘内容）。</summary>
+    public void Submit()
+    {
+        if (_canvas == null) return;
+        SubmitCanvas();
+    }
+
+    private void EnsureCanvas()
+    {
+        if (_canvas == null || _canvas.Width != Width || _canvas.Height != Height)
+        {
+            _canvas?.Dispose();
+            _g?.Dispose();
+            _canvas = new Bitmap(Width, Height, PixelFormat.Format32bppArgb);
+            _g = Graphics.FromImage(_canvas);
+        }
+    }
+
+    private void SubmitCanvas()
+    {
+        if (!IsHandleCreated || _canvas == null) return;
+        var screenDc = GetDC(IntPtr.Zero);
+        var memDc = CreateCompatibleDC(screenDc);
+        var hBmp = _canvas.GetHbitmap(Color.FromArgb(0));
+        var hOld = SelectObject(memDc, hBmp);
+        try
+        {
+            var size = new Size(_canvas.Width, _canvas.Height);
+            var ptSrc = new Point(0, 0);
+            var ptDst = new Point(Left, Top);
+            var blend = new BLENDFUNCTION
+            {
+                BlendOp = 0,        // AC_SRC_OVER
+                BlendFlags = 0,
+                SourceConstantAlpha = (byte)(AlphaOpacity * 255),
+                AlphaFormat = 1     // AC_SRC_ALPHA
+            };
+            UpdateLayeredWindow(Handle, screenDc, ref ptDst, ref size, memDc, ref ptSrc, 0, ref blend, 2); // ULW_ALPHA
+        }
+        finally
+        {
+            SelectObject(memDc, hOld);
+            DeleteObject(hBmp);
+            DeleteDC(memDc);
+            ReleaseDC(IntPtr.Zero, screenDc);
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _g?.Dispose();
+            _canvas?.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    [StructLayout(LayoutKind.Sequential, Pack = 1)]
+    private struct BLENDFUNCTION
+    {
+        public byte BlendOp;
+        public byte BlendFlags;
+        public byte SourceConstantAlpha;
+        public byte AlphaFormat;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref Point pptDst, ref Size psize, IntPtr hdcSrc, ref Point pptSrc, int crKey, ref BLENDFUNCTION pblend, int dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+}
+
+/// <summary>桌宠窗体：透明异形 + PNG 素材 + 拖动/单击 + 换宠对峙动画 + 键鼠同步。</summary>
+public class PetForm : AlphaForm
+{
+    private readonly string type;
+    private readonly string scene;
+    private readonly int petSize;   // 宠物大小百分比（30/60/100）
+    private PetExpression expression = PetExpression.Normal;
+
+    // 拖动
+    private Point pressPos;
+    private Point startPos;
+    private bool dragging;
+
+    // 键鼠同步
+    private readonly System.Windows.Forms.Timer animTimer = new() { Interval = 30 };
+    private readonly Random rng = new();
+    private KeyBubbleForm? bubble;       // 按键气泡（独立透明窗体，不透明绘制 + Opacity 淡入淡出）
+    private long bubbleShowTick;         // 气泡出现时刻
+    private int bubbleStartY;            // 气泡初始屏幕 Y（用于上浮）
+    private readonly CatPalette palette;
+    private readonly CatPose pose = new();
+    private int pawPhase;          // 敲键盘左右爪交替
+    private Point mousePt;         // 全局鼠标位置（用于握鼠标/看鼠标）
+    private bool mouseDown;        // 是否按住鼠标
+    private long lastKeyTick;      // 最近一次按键时刻（用于气泡淡出 + 爪回弹）
+    private long lastBlinkTick;    // 最近一次眨眼时刻
+    private float idlePawLift;     // 待机时的呼吸起伏
+    private long startTick;        // 启动时刻（用于尾巴/呼吸动画相位）
+    private long lastMouseMoveTick;// 鼠标移动节流（避免每像素重绘）
+
+    public string PetType => type;
+
+    public PetForm(string type, string scene, int size = 100)
+    {
+        this.type = type;
+        this.scene = scene;
+        this.petSize = Math.Clamp(size, 30, 100);
+        this.palette = CatPalette.For(type);
+
+        // 防频闪：分层窗口逐帧提交，无需普通窗体的双缓冲/透明键
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+
+        FormBorderStyle = FormBorderStyle.None;
+        StartPosition = FormStartPosition.Manual;
+        ShowInTaskbar = false;
+        TopMost = true;
+
+        int w = 200;
+        int h = scene == "keyboard" ? 240 : 200;
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        Size = new Size(w, h);
+        Location = new Point(screen.Right - w - 40, screen.Bottom - h - 20);
+
+        startTick = Environment.TickCount64;
+        lastBlinkTick = Environment.TickCount64;
+
+        // 鼠标事件（绑定到窗体）
+        MouseDown += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                dragging = false;
+                pressPos = Cursor.Position;
+                startPos = new Point(Left, Top);
+            }
+        };
+        MouseMove += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                var cur = Cursor.Position;
+                int dx = Math.Abs(cur.X - pressPos.X), dy = Math.Abs(cur.Y - pressPos.Y);
+                if (dx > 3 || dy > 3)
+                {
+                    if (!dragging)
+                    {
+                        dragging = true;
+                        // 拖动期间暂停动画重绘，避免「位置更新 + 每帧重绘」叠加导致分层窗口频闪
+                        animTimer.Stop();
+                    }
+                }
+                if (dragging)
+                {
+                    Location = new Point(startPos.X + (cur.X - pressPos.X), startPos.Y + (cur.Y - pressPos.Y));
+                    Submit();   // 分层窗口移动后需重新提交位置
+                }
+            }
+        };
+        MouseUp += (s, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                if (!dragging) Close();
+                else
+                {
+                    // 拖动结束，恢复动画
+                    if (!animTimer.Enabled) animTimer.Start();
+                }
+                dragging = false;
+            }
+        };
+
+        animTimer.Tick += OnAnimTick;
+        animTimer.Start();
+
+        // 订阅全局键鼠事件
+        KeyMouseHook.KeyDown += OnKeyDown;
+        KeyMouseHook.MouseMove += OnGlobalMouseMove;
+        KeyMouseHook.MouseClick += OnGlobalMouseClick;
+    }
+
+    public void SetExpression(PetExpression expr)
+    {
+        expression = expr;
+        Render();
+    }
+
+    private void OnKeyDown(string key)
+    {
+        lastKeyTick = Environment.TickCount64;
+        pawPhase = (pawPhase + 1) % 2;
+        // 交替抬爪：当前爪抬升 1，另一只回 0
+        if (pawPhase == 0) { pose.RightPaw = 1.0f; pose.LeftPaw = 0f; }
+        else { pose.LeftPaw = 1.0f; pose.RightPaw = 0f; }
+        ShowKeyBubble(key);
+        Render();
+    }
+
+    private void OnGlobalMouseMove(int x, int y)
+    {
+        mousePt = new Point(x, y);
+        // 视角跟随：根据鼠标相对猫的位置，驱动头转向 + 瞳孔偏移
+        var screenCenterX = Left + Width / 2;
+        var screenCenterY = Top + Height / 2;
+        float dx = (x - screenCenterX) / (float)Screen.PrimaryScreen!.WorkingArea.Width;
+        float dy = (y - screenCenterY) / (float)Screen.PrimaryScreen!.WorkingArea.Height;
+        pose.HeadAngle = Math.Clamp(dx, -1f, 1f);
+        pose.EyeX = Math.Clamp(dx * 1.6f, -1f, 1f);
+        pose.EyeY = Math.Clamp(dy * 1.6f, -1f, 1f);
+
+        // 抓鼠标：当鼠标靠近猫时，伸出爪子去"追"它
+        float px = x - screenCenterX;
+        float py = y - screenCenterY;
+        float dist = (float)Math.Sqrt(px * px + py * py);
+        float catReach = 160f;   // 鼠标进入 160px 内就伸爪
+        if (dist < catReach)
+        {
+            pose.Reach = 1f - dist / catReach;
+            pose.ReachX = Math.Clamp(px / catReach, -1f, 1f);
+            pose.ReachY = Math.Clamp(py / catReach, -1f, 1f);
+        }
+        else
+        {
+            pose.Reach = 0f;
+        }
+
+        // 节流：鼠标移动只更新参数，不立即重绘；重绘交给 30ms 定时器统一驱动（否则鼠标每移动 1px 就重绘，导致频闪）
+        lastMouseMoveTick = Environment.TickCount64;
+    }
+
+    private void OnGlobalMouseClick(bool down)
+    {
+        mouseDown = down;
+        // 抓握：按住鼠标时，爪子"收紧"（抬升并保持），松开回弹
+        if (down)
+        {
+            pose.Reach = 1f;
+            pose.LeftPaw = 1f;
+            pose.RightPaw = 1f;
+        }
+        Render();
+    }
+
+    private void OnAnimTick(object? sender, EventArgs e)
+    {
+        var now = Environment.TickCount64;
+        var elapsed = (now - startTick) / 1000f;
+
+        // 尾巴自然摆动（正弦）
+        pose.TailSway = (float)Math.Sin(elapsed * 2.2f);
+
+        // 待机呼吸：身体轻微起伏 → 用爪的微小抬升表现
+        idlePawLift = (float)(0.5 + 0.5 * Math.Sin(elapsed * 1.8f)) * 0.12f;
+
+        // 敲键盘爪回弹（按键后 120ms 内回落）
+        if (now - lastKeyTick > 120 && pose.LeftPaw > 0.02f && pawPhase != 0)
+            pose.LeftPaw = Math.Max(0, pose.LeftPaw - 0.12f);
+        if (now - lastKeyTick > 120 && pose.RightPaw > 0.02f && pawPhase != 1)
+            pose.RightPaw = Math.Max(0, pose.RightPaw - 0.12f);
+
+        // 抓鼠标回弹：松开鼠标后，伸爪幅度平滑归零
+        if (!mouseDown && pose.Reach > 0.01f)
+            pose.Reach = Math.Max(0, pose.Reach - 0.08f);
+        if (!mouseDown && pose.ReachX != 0)
+            pose.ReachX *= 0.92f;
+        if (!mouseDown && pose.ReachY != 0)
+            pose.ReachY *= 0.92f;
+
+        // 待机时爪尖轻微搭着，跟随呼吸
+        if (pose.LeftPaw < 0.02f && pose.LeftPaw >= 0) pose.LeftPaw = idlePawLift;
+        if (pose.RightPaw < 0.02f && pose.RightPaw >= 0) pose.RightPaw = idlePawLift;
+
+        // 眨眼：随机 2-5 秒一次
+        if (now - lastBlinkTick > 2200 + (startTick % 3000))
+        {
+            lastBlinkTick = now;
+            pose.Blink = 1.0f;
+        }
+        else if (pose.Blink > 0)
+        {
+            pose.Blink = Math.Max(0, pose.Blink - 0.20f);
+        }
+
+        // 气泡淡出：出现后逐渐上浮并变透明，约 900ms 完全消失（浮空消失效果）
+        if (bubble != null)
+        {
+            long dt = now - bubbleShowTick;
+            float life = dt / 900f;
+            if (life >= 1f)
+            {
+                bubble.Close();
+                bubble.Dispose();
+                bubble = null;
+            }
+            else
+            {
+                // 前 15% 淡入，之后线性淡出
+                float alpha = life < 0.15f ? life / 0.15f : 1f - (life - 0.15f) / 0.85f;
+                bubble.AlphaOpacity = Math.Clamp(alpha, 0f, 1f);
+                // 上浮：淡出阶段向上漂移
+                float rise = life < 0.15f ? 0f : (life - 0.15f) / 0.85f * 22f;
+                bubble.Top = bubbleStartY - (int)rise;
+                bubble.Submit();
+            }
+        }
+
+        Render();
+    }
+
+    private void ShowKeyBubble(string key)
+    {
+        // 猫爪上方一块区域的随机位置（猫蹲坐底部，爪尖约在窗体下沿上方 30px，气泡浮在爪上方）
+        // 比例与猫联动：猫 scale = (Width/200)*(petSize/100)，气泡尺寸/位置乘同一 scale
+        float scale = (Width / 200f) * (petSize / 100f);
+        float baseY = Height - 14f;
+        float pawTop = baseY - 40f * scale;                    // 爪上方起点
+        float px = rng.Next((int)(Width * 0.18f), (int)(Width * 0.82f));
+        float py = rng.Next((int)(pawTop - 85f * scale), (int)(pawTop - 15f * scale));
+
+        // 关闭上一个气泡
+        bubble?.Close();
+        bubble?.Dispose();
+
+        // 独立气泡窗体：per-pixel alpha 分层，AlphaOpacity 控制淡入淡出
+        bubble = new KeyBubbleForm(key, scale);
+        bubble.Location = new Point(Left + (int)px - bubble.Width / 2, Top + (int)py - bubble.Height / 2);
+        bubbleStartY = bubble.Top;
+        bubble.AlphaOpacity = 0;
+        bubble.Show();
+        bubbleShowTick = Environment.TickCount64;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            KeyMouseHook.KeyDown -= OnKeyDown;
+            KeyMouseHook.MouseMove -= OnGlobalMouseMove;
+            KeyMouseHook.MouseClick -= OnGlobalMouseClick;
+            animTimer.Stop();
+            animTimer.Dispose();
+            bubble?.Close();
+            bubble?.Dispose();
+            bubble = null;
+        }
+        base.Dispose(disposing);
+    }
+
+    // 用 alpha 分层画布渲染一帧（真透明，无品红混合）
+    public override void Render()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        RenderFrame(g =>
+        {
+            // 优先 PNG 素材（用户放入 config\pet_img 时使用）
+            var imgPath = PetRenderer.GetImagePath(type, expression);
+            if (imgPath != null)
+            {
+                try
+                {
+                    using var img = Image.FromFile(imgPath);
+                    g.DrawImage(img, new Rectangle(0, 0, Width, Height));
+                    return;
+                }
+                catch { }
+            }
+
+            // 矢量绘制（默认，肢体级动画）。scale 叠加宠物大小百分比（30/60/100%）
+            float baseScale = Width / 200f;
+            float scale = baseScale * (petSize / 100f);
+            var renderer = new CatRenderer(g, palette, centerX: Width / 2f, baseY: Height - 14f, scale: scale);
+            renderer.Draw(pose);
+        });
+    }
+}
+
+/// <summary>按键气泡：per-pixel alpha 分层窗体，白底+黑边+阴影，尺寸与猫的比例锁定；整窗 AlphaOpacity 做淡入淡出。</summary>
+public class KeyBubbleForm : AlphaForm
+{
+    private readonly string text;
+    private readonly float scale;
+
+    public KeyBubbleForm(string text, float scale)
+    {
+        this.text = text;
+        this.scale = scale;
+
+        // 尺寸随 scale 缩放（猫变大 → 气泡同步变大）
+        int padX = (int)Math.Round(9f * scale);
+        int padY = (int)Math.Round(5f * scale);
+        using var font = MakeFont();
+        using var g = CreateGraphics();
+        var sz = g.MeasureString(text, font);
+        g.Dispose();
+        int w = (int)Math.Ceiling(sz.Width) + padX * 2 + 6;   // +6 留给阴影
+        int h = (int)Math.Ceiling(sz.Height) + padY * 2 + 6;
+        Size = new Size(w, h);
+    }
+
+    private Font MakeFont()
+    {
+        float size = 9f * scale;
+        if (size < 6f) size = 6f;
+        return new Font("黑体", size, FontStyle.Bold);
+    }
+
+    public override void Render()
+    {
+        if (Width <= 0 || Height <= 0) return;
+        RenderFrame(g =>
+        {
+            int padX = (int)Math.Round(9f * scale);
+            int padY = (int)Math.Round(5f * scale);
+            float radius = 8f * scale;
+
+            using var font = MakeFont();
+            var sz = g.MeasureString(text, font);
+            float w = sz.Width + padX * 2;
+            float h = sz.Height + padY * 2;
+            float x = (Width - w) / 2f;
+            float y = (Height - h) / 2f - 1f;
+
+            // 柔和阴影：底部偏移
+            float shadowOff = 2f * scale;
+            using (var shadow = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
+                g.FillPath(shadow, RoundedRect(new RectangleF(x + shadowOff, y + shadowOff + 1, w, h), radius));
+
+            // 白底圆角 + 黑边
+            var rect = new RectangleF(x, y, w, h);
+            using var path = RoundedRect(rect, radius);
+            using (var bg = new SolidBrush(Color.FromArgb(252, 252, 252)))   // 微米白，纯白环境也看得出
+                g.FillPath(bg, path);
+            using (var border = new Pen(Color.FromArgb(40, 40, 40), 1.3f * scale))
+                g.DrawPath(border, path);
+
+            // 文字（黑体，小字号）
+            using var textBrush = new SolidBrush(Color.FromArgb(25, 25, 25));
+            var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(text, font, textBrush, new RectangleF(x, y, w, h), sf);
+        });
+    }
+
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        float d = radius * 2;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+}
+
+/// <summary>换宠对峙动画：猫B 生气哈气 → 猫A 受惊退场 → 猫B 上位。</summary>
+public class PetSwapAnimation
+{
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 20 };
+    private readonly PetForm oldForm;
+    private readonly PetForm newForm;
+    private readonly Point target;
+    private int phase = 0;
+    private int tick = 0;
+
+    public PetSwapAnimation(PetForm oldForm, PetForm newForm)
+    {
+        this.oldForm = oldForm;
+        this.newForm = newForm;
+        target = new Point(oldForm.Left, oldForm.Top);
+
+        var screen = Screen.PrimaryScreen!.WorkingArea;
+        newForm.Location = new Point(screen.Left - newForm.Width, oldForm.Top); // 从左侧入场（对齐 Clack-Clack）
+        newForm.SetExpression(PetExpression.Angry);
+
+        timer.Tick += OnTick;
+    }
+
+    public void Start()
+    {
+        newForm.Show();
+        timer.Start();
+    }
+
+    private void OnTick(object? sender, EventArgs e)
+    {
+        tick++;
+        var t = tick;
+
+        if (phase == 0)
+        {
+            // 阶段0：猫B 从左侧滑入
+            int frames = 14;
+            float ratio = Math.Min(1f, t / (float)frames);
+            float ease = 1 - (1 - ratio) * (1 - ratio);
+            var screen = Screen.PrimaryScreen!.WorkingArea;
+            int fromX = screen.Left - newForm.Width;
+            int toX = target.X - 60;
+            int x = (int)(fromX + (toX - fromX) * ease);
+            newForm.Location = new Point(x, target.Y);
+            if (t >= frames) { phase = 1; tick = 0; }
+        }
+        else if (phase == 1)
+        {
+            // 阶段1：猫B 哈气，猫A 受惊（对峙约 3 秒）
+            if (t == 1) oldForm.SetExpression(PetExpression.Scared);
+            if (t >= 150) { phase = 2; tick = 0; }
+        }
+        else if (phase == 2)
+        {
+            // 阶段2：猫A 退场（向右）
+            int frames = 16;
+            float ratio = Math.Min(1f, t / (float)frames);
+            oldForm.Location = new Point(target.X + (int)(80 * ratio), target.Y + (int)(20 * ratio));
+            oldForm.AlphaOpacity = 1.0 - ratio;
+            oldForm.Submit();
+            if (t >= frames)
+            {
+                oldForm.Close();
+                phase = 3;
+                tick = 0;
+            }
+        }
+        else if (phase == 3)
+        {
+            // 阶段3：猫B 上位
+            int frames = 12;
+            float ratio = Math.Min(1f, t / (float)frames);
+            float ease = 1 - (1 - ratio) * (1 - ratio);
+            int fromX = target.X - 60;
+            int toX = target.X;
+            int x = (int)(fromX + (toX - fromX) * ease);
+            newForm.Location = new Point(x, target.Y);
+            if (t >= frames)
+            {
+                timer.Stop();
+                timer.Dispose();
+                newForm.SetExpression(PetExpression.Normal);
+            }
+        }
+    }
+}
+
+/// <summary>桌宠管理器：单例，负责召唤/换宠/关闭 + 钩子启停。</summary>
+public static class PetManager
+{
+    public static PetForm? Current { get; private set; }
+
+    public static void Summon(string type, string scene, int size = 100)
+    {
+        // 确保钩子已启动
+        if (!KeyMouseHook.IsRunning)
+            KeyMouseHook.Start();
+
+        if (Current != null && !Current.IsDisposed && Current.PetType != type)
+        {
+            // 换宠
+            var old = Current;
+            var nw = new PetForm(type, scene, size);
+            var anim = new PetSwapAnimation(old, nw);
+            Current = nw;
+            anim.Start();
+            return;
+        }
+
+        // 直接召唤
+        if (Current != null && !Current.IsDisposed) Current.Close();
+        var pet = new PetForm(type, scene, size);
+        Current = pet;
+        pet.Show();
+    }
+
+    public static void Stop()
+    {
+        try { Current?.Close(); } catch { }
+        Current = null;
+        // 桌宠关闭后释放钩子
+        KeyMouseHook.Stop();
+    }
+}

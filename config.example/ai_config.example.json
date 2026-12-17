@@ -1,0 +1,11 @@
+{
+  "configs": [
+    {
+      "name": "示例服务",
+      "baseUrl": "https://api.deepseek.com",
+      "key": "在这里填你的 API Key（明文，程序首次保存时会自动 AES 加密）",
+      "model": "deepseek-chat",
+      "isDefault": true
+    }
+  ]
+}

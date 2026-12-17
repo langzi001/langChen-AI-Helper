@@ -1,0 +1,37 @@
+# 构建产物
+bin/
+obj/
+publish/
+dist/
+build/_python/
+build/_icon/
+build/_render/
+build/*.png
+build/*.jpg
+
+# 配置目录（含加密密钥，绝不能提交）
+config/
+ai_config.dat
+clock_config.json
+pet_config.json
+pet_img/
+
+# Moect 微信工具（体积大 + 含敏感依赖，不进 git，发布时另行打包）
+Moect/
+*.zip
+
+# 调试截图与版权素材（不提交）
+error msg/
+docs/猫素材库/
+
+# 用户数据
+*.user
+*.suo
+.vs/
+
+# 系统文件
+Thumbs.db
+.DS_Store
+
+# 日志
+*.log
