@@ -4,14 +4,13 @@ using System.Drawing.Drawing2D;
 namespace AIHelper.Pet;
 
 /// <summary>
-/// 矢量猫渲染器：用 GDI+ 路径/贝塞尔/渐变绘制一只能肢体级动画的蹲坐橘猫。
-/// 照素材库（docs/猫素材库）实测几何重绘：
-///   - 头身比例：头宽 ≈ 身体胸宽 ≈ 0.5×身体臀宽（坐姿梨形，上窄下宽）
-///   - 头：上圆下略收的椭圆；身体：梨形坐姿
-///   - 白色胸腹：从下巴一路延伸到身体下部（素材显著特征，大块白肚皮）
-///   - 耳朵：头顶两侧三角带弧度；眼睛：大圆眼黄绿虹膜
-///   - 尾巴：粗壮、从身体右侧甩出上翘
-/// 坐标约定：以 (cx, baseY) 为坐姿底部基线，所有部件相对它定位。
+/// 矢量猫渲染器：用 GDI+ 路径/贝塞尔/渐变绘制一只能肢体级动画的「蹲姿」猫。
+/// 蹲姿（区别于坐姿）：
+///   - 身体整体更高、更竖直（上窄下宽的梨形，但重心更高）
+///   - 后脚（脚掌）在身体底部两侧露出，着地
+///   - 前腿从脖子下方竖直延伸到地面，两只前爪落在两只后脚之间
+///   - 虎斑条纹画在身体毛色区域内（两侧斜纹收进轮廓内，不再画到身体外）
+/// 坐标约定：以 (cx, baseY) 为蹲姿底部基线（地面），所有部件相对它定位。
 /// </summary>
 public sealed class CatRenderer
 {
@@ -30,32 +29,32 @@ public sealed class CatRenderer
         this.s = scale;
     }
 
-    // ---- 布局（素材比例：臀宽 ≈ 2×头宽，梨形上窄下宽）----
-    private float HeadW => 80f * s;            // 头宽（收窄，占臀宽约 0.5）
-    private float HeadH => 78f * s;            // 头高
-    private float HeadCY => baseY - 120f * s;  // 头中心 Y
-    private float HeadTop => HeadCY - HeadH / 2;    // baseY - 159s
-    private float HeadBottom => HeadCY + HeadH / 2; // baseY - 81s
-    private float HeadLeft => cx - HeadW / 2;
+    // ---- 布局（蹲姿：身体更窄更高、竖直，比坐姿更挺拔）----
+    private float HeadW => 84f * s;             // 头宽
+    private float HeadH => 76f * s;             // 头高
+    private float HeadCY => baseY - 122f * s;   // 头中心 Y
+    private float HeadTop => HeadCY - HeadH / 2;    // baseY - 160s
+    private float HeadBottom => HeadCY + HeadH / 2; // baseY - 84s
 
-    private float BodyTop => baseY - 84f * s;  // 身体顶部（胸，与头下巴衔接）
-    private float BodyW => 168f * s;           // 身体臀宽（坐姿底座，≈2×头宽）
-    private float BodyH => 84f * s;            // 身体高（BodyTop → baseY）
+    private float BodyTop => baseY - 88f * s;   // 身体顶部（胸/脖子下，与头下巴衔接）
+    private float BodyW => 138f * s;            // 身体臀宽（比坐姿窄，更竖直）
+    private float BodyH => 88f * s;             // 身体高（BodyTop → baseY）
 
     private float EyeY => HeadCY - HeadH * 0.04f;
     private float EyeDX => HeadW * 0.27f;
-    private float EyeR => HeadW * 0.18f;       // 大圆眼
+    private float EyeR => HeadW * 0.18f;
 
     public void Draw(CatPose pose)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         DrawTail(pose);
         DrawBody(pose);
-        DrawFrontPaws(pose);
+        DrawHindPaws(pose);
+        DrawFrontLegs(pose);
         DrawHead(pose);
     }
 
-    // ---------- 尾巴：粗壮，从身体右侧甩出，向上翘起；TailSway 上下浮动 ----------
+    // ---------- 尾巴：从身体右侧下方甩出，向上翘起 ----------
     private void DrawTail(CatPose pose)
     {
         float bob = pose.TailSway * 7f * s;
@@ -63,11 +62,11 @@ public sealed class CatRenderer
 
         var pts = new PointF[]
         {
-            new(cx + BodyW * 0.30f, baseY - 14f * s),            // 尾巴根（身体右下方）
-            new(cx + BodyW * 0.50f, baseY - 20f * s),
-            new(cx + BodyW * 0.60f, baseY - 42f * s),
-            new(cx + BodyW * 0.56f, baseY - 66f * s + bob),
-            new(cx + BodyW * 0.34f, baseY - 86f * s + bob),      // 尾尖上翘
+            new(cx + BodyW * 0.34f, baseY - 10f * s),            // 尾巴根（身体右下方）
+            new(cx + BodyW * 0.52f, baseY - 18f * s),
+            new(cx + BodyW * 0.60f, baseY - 44f * s),
+            new(cx + BodyW * 0.54f, baseY - 68f * s + bob),
+            new(cx + BodyW * 0.32f, baseY - 88f * s + bob),      // 尾尖上翘
         };
         using var path = new GraphicsPath();
         path.AddCurve(pts);
@@ -78,103 +77,180 @@ public sealed class CatRenderer
         g.FillEllipse(tip, tipPos.X - 9f * s, tipPos.Y - 9f * s, 18f * s, 18f * s);
     }
 
-    // ---------- 身体：坐姿梨形（上窄下宽），大块白肚皮从胸延伸到腹底 ----------
+    // ---------- 身体：蹲姿梨形（上窄下宽、更高），白肚皮从胸延伸到腹底 ----------
     private void DrawBody(CatPose pose)
     {
         float bw = BodyW, bh = BodyH;
         float bx = cx - bw / 2;
         float by = BodyTop;
 
-        // 梨形身体：胸窄（≈臀宽一半）、向下坐实变宽（臀）
+        // 蹲姿身体：左右完全对称（以 cx 为轴），胸窄、臀最宽处略靠上、底部圆润收窄着地（无尖角）
         using var bodyPath = new GraphicsPath();
         bodyPath.StartFigure();
+        // 顶部（脖子下方）：右胸顶 → 左胸顶
         bodyPath.AddBezier(
-            bx + bw * 0.32f, by,                       // 胸顶左
-            bx + bw * 0.12f, by + bh * 0.40f,          // 左胸渐收
-            bx + bw * 0.10f, by + bh * 0.98f,
-            bx + bw * 0.24f, by + bh);                 // 左臀
+            cx + bw * 0.17f, by,
+            cx, by - 2f * s,
+            cx, by - 2f * s,
+            cx - bw * 0.17f, by);
+        // 左侧：胸窄（0.17）渐宽到臀最宽（0.46，略靠上），再圆润收到底部（0.38）
         bodyPath.AddBezier(
-            bx + bw * 0.24f, by + bh,
-            bx + bw * 0.50f, by + bh + 4f * s,
-            bx + bw * 0.76f, by + bh,
-            bx + bw * 0.90f, by + bh);                 // 右臀
+            cx - bw * 0.17f, by,
+            cx - bw * 0.10f, by + bh * 0.28f,
+            cx - bw * 0.46f, by + bh * 0.72f,
+            cx - bw * 0.38f, by + bh);
+        // 底部：左底 → 右底（下凸圆润大弧，两侧圆角无尖角）
         bodyPath.AddBezier(
-            bx + bw * 0.90f, by + bh,
-            bx + bw * 0.88f, by + bh * 0.40f,
-            bx + bw * 0.68f, by,
-            bx + bw * 0.32f, by);                      // 胸顶右
+            cx - bw * 0.38f, by + bh,
+            cx - bw * 0.32f, by + bh + 6f * s,
+            cx + bw * 0.32f, by + bh + 6f * s,
+            cx + bw * 0.38f, by + bh);
+        // 右侧：与左侧完全对称
+        bodyPath.AddBezier(
+            cx + bw * 0.38f, by + bh,
+            cx + bw * 0.46f, by + bh * 0.72f,
+            cx + bw * 0.10f, by + bh * 0.28f,
+            cx + bw * 0.17f, by);
         bodyPath.CloseFigure();
 
         using var bodyBrush = new LinearGradientBrush(
             new PointF(bx, by), new PointF(bx + bw, by + bh), p.FurLight, p.Fur);
         g.FillPath(bodyBrush, bodyPath);
 
-        // 大块白肚皮：从胸上部延伸到腹底（素材显著特征），两侧留足橙色边
+        // 白肚皮：从胸上部延伸到腹底，左右对称（以 cx 为轴），两侧留足毛色边
         using var bellyPath = new GraphicsPath();
         bellyPath.StartFigure();
         bellyPath.AddBezier(
-            cx - bw * 0.08f, by + bh * 0.10f,      // 胸上部（下巴下方）
-            cx - bw * 0.16f, by + bh * 0.52f,
-            cx - bw * 0.12f, by + bh * 0.98f,
-            cx, by + bh * 0.98f);
+            cx - bw * 0.10f, by + bh * 0.06f,      // 胸上部（下巴下方）
+            cx - bw * 0.18f, by + bh * 0.50f,
+            cx - bw * 0.12f, by + bh * 0.97f,
+            cx, by + bh * 0.97f);
         bellyPath.AddBezier(
-            cx, by + bh * 0.98f,
-            cx + bw * 0.12f, by + bh * 0.98f,
-            cx + bw * 0.16f, by + bh * 0.52f,
-            cx + bw * 0.08f, by + bh * 0.10f);
+            cx, by + bh * 0.97f,
+            cx + bw * 0.12f, by + bh * 0.97f,
+            cx + bw * 0.18f, by + bh * 0.50f,
+            cx + bw * 0.10f, by + bh * 0.06f);
         bellyPath.CloseFigure();
         using var bellyBrush = new SolidBrush(p.Belly);
         g.FillPath(bellyBrush, bellyPath);
 
-        // 虎斑条纹（身体两侧，斜向下）
+        // 虎斑条纹：用身体轮廓裁剪，确保条纹 100% 落在身体内，绝不画到身体外
         if (p.Tabby is { } tb)
         {
+            var savedClip = g.Save();
+            g.SetClip(bodyPath);
             using var tabbyPen = new Pen(tb, 5f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
             for (int i = 0; i < 3; i++)
             {
                 float yy = by + bh * (0.26f + i * 0.22f);
-                g.DrawLine(tabbyPen, bx + bw * 0.04f, yy, bx + bw * 0.22f, yy + 6f * s);
-                g.DrawLine(tabbyPen, bx + bw * 0.96f, yy, bx + bw * 0.78f, yy + 6f * s);
+                // 左侧条纹：从肚皮边缘斜向外（身体左内侧），完全在轮廓内
+                g.DrawLine(tabbyPen, cx - bw * 0.14f, yy, cx - bw * 0.38f, yy + 6f * s);
+                // 右侧条纹：对称
+                g.DrawLine(tabbyPen, cx + bw * 0.14f, yy, cx + bw * 0.38f, yy + 6f * s);
             }
+            g.Restore(savedClip);
         }
     }
 
-    // ---------- 前爪：两只并排在前，脚趾分明；支持「抓鼠标」伸出 ----------
-    private void DrawFrontPaws(CatPose pose)
+    // ---------- 后脚：两只脚掌在身体底部两侧露出、着地 ----------
+    private void DrawHindPaws(CatPose pose)
     {
-        float pawW = 40f * s;
-        float pawH = 24f * s;
-        float pawY = baseY - pawH * 0.5f;
+        float footW = 34f * s;
+        float footH = 20f * s;
+        float footY = baseY - footH * 0.55f;   // 脚掌着地，略高于地面基线
 
-        float leftLift = pose.LeftPaw * 12f * s;
-        float rightLift = pose.RightPaw * 12f * s;
+        DrawFoot(cx - BodyW * 0.40f, footY, footW, footH);
+        DrawFoot(cx + BodyW * 0.40f - footW, footY, footW, footH);
+    }
 
-        // 抓鼠标：整只前爪朝鼠标方向伸出（ReachX/ReachY 决定伸向，Reach 决定幅度）
+    private void DrawFoot(float x, float y, float w, float h)
+    {
+        // 脚掌主体（毛色）
+        using var footPath = new GraphicsPath();
+        footPath.AddEllipse(x, y, w, h);
+        using var footBrush = new LinearGradientBrush(new PointF(x, y), new PointF(x, y + h), p.FurLight, p.Fur);
+        g.FillPath(footBrush, footPath);
+
+        // 脚掌肉垫（前部，用爪色）
+        using var pad = new SolidBrush(p.PawColor);
+        g.FillEllipse(pad, x + w * 0.06f, y + h * 0.40f, w * 0.30f, h * 0.52f);
+    }
+
+    // ---------- 前腿：从脖子下方延伸、向内收、放松耷拉；打字时整条前腿在肘部弯曲抬起（爪离地+内收） ----------
+    private void DrawFrontLegs(CatPose pose)
+    {
+        float pawW = 28f * s;
+        float pawH = 18f * s;
+        float pawBaseY = baseY - pawH * 0.6f;   // 前爪着地位置（略高于地面基线）
+
+        // 肩点（脖子下方、靠近胸口，两肩略向内）
+        float shoulderY = BodyTop + 5f * s;
+        float shoulderDX = BodyW * 0.13f;       // 肩略窄
+
+        // 爪中心（放松耷拉：爪比肩更靠内，收在胸口下方、两后脚之间）
+        float pawDX = BodyW * 0.075f;           // 爪更靠内
+
+        // 抬爪（打字交替抬爪）
+        float leftLift = pose.LeftPaw;
+        float rightLift = pose.RightPaw;
+
+        // 伸爪（抓鼠标）
         float reachX = pose.ReachX * 30f * s * pose.Reach;
         float reachY = -pose.ReachY * 22f * s * pose.Reach;
 
-        DrawPaw(cx - BodyW * 0.28f + reachX, pawY - leftLift + reachY, pawW, pawH);
-        DrawPaw(cx + BodyW * 0.28f - pawW + reachX, pawY - rightLift + reachY, pawW, pawH);
+        float leftPawX = cx - pawDX - pawW / 2;
+        float rightPawX = cx + pawDX - pawW / 2;
+
+        DrawLegAndPaw(cx - shoulderDX, shoulderY, leftPawX + reachX, pawBaseY + reachY, pawW, pawH, leftLift, dir: -1f);
+        DrawLegAndPaw(cx + shoulderDX, shoulderY, rightPawX + reachX, pawBaseY + reachY, pawW, pawH, rightLift, dir: +1f);
     }
 
-    private void DrawPaw(float x, float y, float w, float h)
+    /// <summary>
+    /// 画一条前腿 + 前爪。lift（0..1）为抬爪幅度：
+    ///   抬爪时爪子上移并向内收，前腿在「肘部」处弯曲外拱，模拟猫抬前爪的自然姿态。
+    /// dir = -1 左腿 / +1 右腿（dir 指向身体外侧）。
+    /// </summary>
+    private void DrawLegAndPaw(float shoulderX, float shoulderY, float pawX, float pawBaseY, float pawW, float pawH, float lift, float dir)
     {
+        // 抬爪：爪子上移 + 向内收（向 cx 方向收）
+        float liftY = lift * 22f * s;
+        float liftIn = lift * 6f * s;
+        float pawX2 = pawX - dir * liftIn;         // dir 为 -1（左）时向内 = +x；dir 为 +1（右）时向内 = -x
+        float pawY = pawBaseY - liftY;
+
+        float pawCX = pawX2 + pawW / 2;
+        float pawCY = pawY + pawH / 2;
+
+        // 前腿曲线：放松时中部向内微凸；抬起时「肘部」向外拱出（弯曲感）
+        float midY = shoulderY + (pawCY - shoulderY) * 0.5f;
+        float elbow = dir * (4f + lift * 9f) * s;   // 肘部外拱幅度随抬爪增大
+        using var legPen = new Pen(p.Fur, 15f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        using var legPath = new GraphicsPath();
+        legPath.AddBezier(
+            shoulderX, shoulderY,
+            shoulderX + elbow, midY - 7f * s,
+            pawCX + elbow, midY + 7f * s,
+            pawCX, pawCY);
+        g.DrawPath(legPen, legPath);
+
+        // 前爪主体（毛色）
         using var pawPath = new GraphicsPath();
-        pawPath.AddEllipse(x, y, w, h);
-        using var pawBrush = new LinearGradientBrush(new PointF(x, y), new PointF(x, y + h), p.FurLight, p.Fur);
+        pawPath.AddEllipse(pawX2, pawY, pawW, pawH);
+        using var pawBrush = new LinearGradientBrush(new PointF(pawX2, pawY), new PointF(pawX2, pawY + pawH), p.FurLight, p.Fur);
         g.FillPath(pawBrush, pawPath);
 
+        // 脚趾（爪色）
         using var toe = new SolidBrush(p.PawColor);
-        g.FillEllipse(toe, x + w * 0.04f, y + h * 0.34f, w * 0.24f, h * 0.50f);
-        g.FillEllipse(toe, x + w * 0.38f, y + h * 0.42f, w * 0.22f, h * 0.48f);
-        g.FillEllipse(toe, x + w * 0.70f, y + h * 0.34f, w * 0.24f, h * 0.50f);
+        g.FillEllipse(toe, pawX2 + pawW * 0.04f, pawY + pawH * 0.34f, pawW * 0.24f, pawH * 0.50f);
+        g.FillEllipse(toe, pawX2 + pawW * 0.38f, pawY + pawH * 0.42f, pawW * 0.22f, pawH * 0.48f);
+        g.FillEllipse(toe, pawX2 + pawW * 0.70f, pawY + pawH * 0.34f, pawW * 0.24f, pawH * 0.50f);
     }
 
     // ---------- 头 ----------
     private void DrawHead(CatPose pose)
     {
         float hw = HeadW, hh = HeadH;
-        float hx = HeadLeft, hy = HeadTop;
+        float hx = cx - hw / 2, hy = HeadTop;
 
         var saved = g.Save();
         float ang = pose.HeadAngle * 0.45f;
@@ -182,11 +258,9 @@ public sealed class CatRenderer
         g.RotateTransform(ang * 180f / (float)Math.PI);
         g.TranslateTransform(-cx, -(HeadCY + hh * 0.5f));
 
-        // 耳朵（头顶两侧，向外向上竖立）
         DrawEar(cx - hw * 0.34f, HeadTop + hh * 0.18f, 1.0f);
         DrawEar(cx + hw * 0.34f, HeadTop + hh * 0.18f, -1.0f);
 
-        // 头部主体：上圆下略收的椭圆
         using var headPath = new GraphicsPath();
         headPath.StartFigure();
         headPath.AddBezier(
@@ -214,7 +288,6 @@ public sealed class CatRenderer
         using var headBrush = new LinearGradientBrush(new PointF(hx, hy), new PointF(hx, hy + hh), p.FurLight, p.Fur);
         g.FillPath(headBrush, headPath);
 
-        // 口鼻白区（下半脸，与胸腹白区自然衔接）
         float mzW = hw * 0.56f;
         float mzH = hh * 0.34f;
         float mzX = cx - mzW / 2;
@@ -224,7 +297,6 @@ public sealed class CatRenderer
         using var muzzleBrush = new SolidBrush(p.Belly);
         g.FillPath(muzzleBrush, muzzlePath);
 
-        // 额头虎斑「M」字纹
         if (p.Tabby is { } tb)
         {
             using var tabbyPen = new Pen(tb, 4f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
@@ -243,29 +315,25 @@ public sealed class CatRenderer
 
     private void DrawEar(float tipX, float baseY, float dir)
     {
-        // 耳朵：竖立但「尖角削平」——顶部与外侧角都更圆润，不尖锐
-        float ew = 30f * s;   // 耳根宽
-        float eh = 38f * s;   // 耳高（略降，配合削平）
+        float ew = 30f * s;
+        float eh = 38f * s;
 
-        float tipY = baseY - eh * 0.82f;   // 耳尖（降低，顶部更平）
+        float tipY = baseY - eh * 0.82f;
         float baseOutX = tipX + dir * ew * 0.5f;
         float baseInX = tipX - dir * ew * 0.5f;
 
         using var earPath = new GraphicsPath();
         earPath.StartFigure();
-        // 内侧边（微凹）
         earPath.AddBezier(
             baseInX, baseY,
             tipX - dir * ew * 0.30f, baseY - eh * 0.26f,
             tipX - dir * ew * 0.10f, tipY + eh * 0.10f,
             tipX - dir * ew * 0.02f, tipY);
-        // 顶部（削平的横边，带圆角）——不再收敛到一点
         earPath.AddBezier(
             tipX - dir * ew * 0.02f, tipY,
             tipX, tipY,
             tipX, tipY,
             tipX + dir * ew * 0.04f, tipY);
-        // 外侧边（微凸但角更圆润）
         earPath.AddBezier(
             tipX + dir * ew * 0.04f, tipY,
             tipX + dir * ew * 0.14f, tipY + eh * 0.12f,
@@ -277,7 +345,6 @@ public sealed class CatRenderer
             new PointF(tipX - dir * ew * 0.5f, baseY), new PointF(tipX + dir * ew * 0.5f, baseY), p.EarOuter, p.FurLight);
         g.FillPath(earBrush, earPath);
 
-        // 耳内粉（削平后的三角，顶部更宽）
         var inner = new PointF[]
         {
             new(tipX - dir * ew * 0.27f, baseY - eh * 0.08f),
@@ -296,7 +363,6 @@ public sealed class CatRenderer
         DrawEye(cx - EyeDX, EyeY, EyeR, pose, left: true);
         DrawEye(cx + EyeDX, EyeY, EyeR, pose, left: false);
 
-        // 鼻子（粉色三角）
         float noseY = HeadCY + HeadH * 0.26f;
         using var nosePath = new GraphicsPath();
         nosePath.StartFigure();
@@ -308,12 +374,10 @@ public sealed class CatRenderer
         using var noseBrush = new SolidBrush(p.Nose);
         g.FillPath(noseBrush, nosePath);
 
-        // 嘴（ω 形）
         using var mouthPen = new Pen(Color.FromArgb(150, 110, 100), 2f * s) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawArc(mouthPen, cx - 9.5f * s, noseY + 3f * s, 9.5f * s, 9.5f * s, 0, 180);
         g.DrawArc(mouthPen, cx, noseY + 3f * s, 9.5f * s, 9.5f * s, 0, 180);
 
-        // 腮红
         using var blushBrush = new SolidBrush(Color.FromArgb(120, p.Blush));
         g.FillEllipse(blushBrush, cx - EyeDX - 19f * s, EyeY + 13f * s, 13f * s, 8f * s);
         g.FillEllipse(blushBrush, cx + EyeDX + 6f * s, EyeY + 13f * s, 13f * s, 8f * s);

@@ -22,7 +22,8 @@ public sealed class CatPalette
     public bool Heterochromia; // 是否异瞳
 
     public Color EarOuter => EarTip ?? Fur;
-    public Color PawColor => PawTip ?? Fur;
+    // 爪/脚色：有重点色（暹罗/布偶等）用 PawTip，否则用肚皮色（如黄粽子爪=白，黑猫爪=深色）
+    public Color PawColor => PawTip ?? Belly;
 
     // 8 只猫（对齐 Clack Clack 阵容）
     public static CatPalette Black() => new()
