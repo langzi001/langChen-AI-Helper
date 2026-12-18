@@ -4,11 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号，例如 v1.0.1'
+        description: '版本号，例如 LC2612.001'
         required: true
-        default: 'v1.0.0'
+        default: 'LC2612.001'
   push:
     tags:
+      - 'LC*'
       - 'v*'
 
 jobs:
@@ -32,13 +33,10 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
-      - name: Pack zip
-        shell: pwsh
-        run: Compress-Archive -Path publish\* -DestinationPath AI-Helper.zip -Force
-
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: AI-Helper.zip
+          files: publish/AI-Helper.exe
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
+          name: ${{ github.event.inputs.version || github.ref_name }}
           generate_release_notes: true
