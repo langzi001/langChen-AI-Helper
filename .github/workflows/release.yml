@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: '版本号，例如 LC2612.001'
+        description: '版本号，例如 LC2612.002'
         required: true
-        default: 'LC2612.001'
+        default: 'LC2612.002'
   push:
     tags:
       - 'LC*'
@@ -33,10 +33,26 @@ jobs:
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
+      - name: Package exe with assets
+        shell: pwsh
+        working-directory: publish
+        run: >
+          Compress-Archive
+          -Path AI-Helper.exe, Assets
+          -DestinationPath AI-Helper-win-x64.zip
+          -Force
+
       - name: Create release
         uses: softprops/action-gh-release@v2
         with:
-          files: publish/AI-Helper.exe
+          files: publish/AI-Helper.exe,publish/AI-Helper-win-x64.zip
           tag_name: ${{ github.event.inputs.version || github.ref_name }}
           name: ${{ github.event.inputs.version || github.ref_name }}
-          generate_release_notes: true
+          body: |
+            ### 本次发版内容
+            1. 桌宠新增「键盘场景」及相关交互：猫踩在键盘上，真实键盘按键会驱动对应键帽下压并弹回。
+            2. 程序收纳进系统托盘：启动后常驻托盘，右键菜单可「打开主页 / 打开·关闭桌宠 / 打开·关闭工作钟 / 退出」。
+
+            ### 下载说明
+            - `AI-Helper.exe`：单文件主程序。
+            - `AI-Helper-win-x64.zip`：主程序 + 键盘贴图资源的完整包。键盘场景请下载此 zip，解压后保持 exe 与 `Assets` 目录同级运行。

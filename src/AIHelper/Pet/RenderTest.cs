@@ -57,5 +57,24 @@ public static class RenderTest
             renderer.Draw(new CatPose { Blink = 0f, TailSway = 0.3f });
             bmp.Save(Path.Combine(outDir, $"_cat_{code}.png"), ImageFormat.Png);
         }
+
+        // 3) 猫 + HTML 键盘成品图（复刻 PetForm 键盘场景：220x250，scale=petSize/100）
+        {
+            int W = 220, H = 250;
+            using var bmp = new Bitmap(W, H);
+            using var g = Graphics.FromImage(bmp);
+            g.Clear(Color.FromArgb(40, 44, 52));
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float scale = 100 / 100f;   // petSize = 100%
+            var slot = KeyboardRenderer.BindToCat(scale, W, H, W / 2f);
+            var cat = new CatRenderer(g, CatPalette.OrangeTabby(), W / 2f, slot.CatBaseY, slot.CatScale);
+            cat.Draw(new CatPose { Blink = 0f, TailSway = 0.3f });
+            var kb = new KeyboardRenderer(g, slot.KbX, slot.KbY, slot.KbW, slot.KbH);
+            kb.Draw();
+            bmp.Save(Path.Combine(outDir, "_cat_keyboard.png"), ImageFormat.Png);
+        }
     }
+
+    /// <summary>打开猫+键盘窗口，敲真实键盘可看到键帽下压弹回。</summary>
+    public static void RunLive() => CatKeyboardForm.Run();
 }

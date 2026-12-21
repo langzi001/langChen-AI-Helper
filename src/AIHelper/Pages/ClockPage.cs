@@ -21,14 +21,17 @@ public class ClockPage
     private TextBox txtIncome = null!;
     private Label lblTip = null!;
 
-    // 悬浮球 + 卡片
-    private Form? ballForm;
-    private Form? cardForm;
-    private System.Windows.Forms.Timer? timer;
-    private Label? timeVal;   // 大号倒计时
-    private Label? friVal;    // 距周五
-    private Label? payVal;    // 距发薪
-    private Label? earnVal;   // 今天赚了
+    // 悬浮球 + 卡片（static：托盘可跨页面实例控制同一份工作钟）
+    private static Form? ballForm;
+    private static Form? cardForm;
+    private static System.Windows.Forms.Timer? timer;
+    private static Label? timeVal;   // 大号倒计时
+    private static Label? friVal;    // 距周五
+    private static Label? payVal;    // 距发薪
+    private static Label? earnVal;   // 今天赚了
+
+    /// <summary>工作钟是否正在运行（悬浮球存在且未销毁）。</summary>
+    public static bool IsRunning => ballForm != null && !ballForm.IsDisposed;
 
     public ClockPage(MainForm host)
     {
@@ -222,7 +225,8 @@ public class ClockPage
     }
 
     // ================= 悬浮球 + 卡片 =================
-    private void StartClock()
+    /// <summary>开启工作钟悬浮球（托盘可跨实例直接调用）。</summary>
+    public static void StartClock()
     {
         StopClock();
         var cfg = ConfigService.LoadClockConfig();
@@ -388,23 +392,23 @@ public class ClockPage
         timer.Start();
     }
 
-    private Point ballDragOffset = Point.Empty;
-    private bool ballDragging = false;
+    private static Point ballDragOffset = Point.Empty;
+    private static bool ballDragging = false;
 
-    private void OnBallDragStart()
+    private static void OnBallDragStart()
     {
         ballDragging = false;
         ballDragOffset = new Point(Cursor.Position.X - ballForm!.Left, Cursor.Position.Y - ballForm.Top);
     }
 
-    private void OnBallDragMove(MouseEventArgs e)
+    private static void OnBallDragMove(MouseEventArgs e)
     {
         if (ballForm == null || e.Button != MouseButtons.Left) return;
         ballDragging = true;
         ballForm.Location = new Point(Cursor.Position.X - ballDragOffset.X, Cursor.Position.Y - ballDragOffset.Y);
     }
 
-    private void OnBallClick()
+    private static void OnBallClick()
     {
         if (!ballDragging)
         {
@@ -414,7 +418,7 @@ public class ClockPage
         ballDragging = false;
     }
 
-    private void ShowCard(ClockConfig cfg)
+    private static void ShowCard(ClockConfig cfg)
     {
         if (cardForm == null || cardForm.IsDisposed) return;
         UpdateCardDisplay(cfg);
@@ -423,7 +427,7 @@ public class ClockPage
         ballForm?.BringToFront();
     }
 
-    private void PositionCard()
+    private static void PositionCard()
     {
         if (ballForm == null || cardForm == null) return;
         var screen = Screen.PrimaryScreen!.WorkingArea;
@@ -439,7 +443,7 @@ public class ClockPage
         cardForm.Location = new Point(x, y);
     }
 
-    private bool IsMouseOverBall()
+    private static bool IsMouseOverBall()
     {
         if (ballForm == null || ballForm.IsDisposed) return false;
         var r = ballForm.Bounds;
@@ -448,7 +452,7 @@ public class ClockPage
     }
 
     /// <summary>刷新卡片数值（对齐旧版：大倒计时 + 三个纯数字）。</summary>
-    private void UpdateCardDisplay(ClockConfig cfg)
+    private static void UpdateCardDisplay(ClockConfig cfg)
     {
         if (timeVal == null) return;
 
@@ -523,7 +527,8 @@ public class ClockPage
         return cfg.dailyIncome * (now - start).TotalSeconds / total;
     }
 
-    private void StopClock()
+    /// <summary>关闭工作钟悬浮球（托盘可跨实例直接调用）。</summary>
+    public static void StopClock()
     {
         try { timer?.Stop(); timer?.Dispose(); } catch { }
         timer = null;

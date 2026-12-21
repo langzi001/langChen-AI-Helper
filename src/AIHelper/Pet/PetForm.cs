@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Linq;
 using System.Runtime.InteropServices;
 using AIHelper.Common;
 using AIHelper.Services;
@@ -174,6 +175,10 @@ public class PetForm : AlphaForm
     private long startTick;        // 启动时刻（用于尾巴/呼吸动画相位）
     private long lastMouseMoveTick;// 鼠标移动节流（避免每像素重绘）
 
+    // 键盘场景（scene == "keyboard"）：键帽下压幅度 + 按住的键
+    private readonly Dictionary<int, float> keyTravel = new();
+    private readonly HashSet<int> keyHeld = new();
+
     public string PetType => type;
 
     public PetForm(string type, string scene, int size = 100)
@@ -191,8 +196,8 @@ public class PetForm : AlphaForm
         ShowInTaskbar = false;
         TopMost = true;
 
-        int w = 200;
-        int h = scene == "keyboard" ? 240 : 200;
+        int w = scene == "keyboard" ? 220 : 200;
+        int h = scene == "keyboard" ? 250 : 200;
         var screen = Screen.PrimaryScreen!.WorkingArea;
         Size = new Size(w, h);
         Location = new Point(screen.Right - w - 40, screen.Bottom - h - 20);
@@ -253,6 +258,28 @@ public class PetForm : AlphaForm
         KeyMouseHook.KeyDown += OnKeyDown;
         KeyMouseHook.MouseMove += OnGlobalMouseMove;
         KeyMouseHook.MouseClick += OnGlobalMouseClick;
+
+        // 键盘场景：订阅键盘钩子（驱动键帽下压/弹回）
+        if (scene == "keyboard")
+        {
+            KeyboardHook.KeyDown += OnKeyboardKeyDown;
+            KeyboardHook.KeyUp += OnKeyboardKeyUp;
+            KeyboardHook.Start();
+        }
+    }
+
+    private void OnKeyboardKeyDown(int vk)
+    {
+        if (!KeyboardRenderer.HasKey(vk)) return;
+        keyHeld.Add(vk);
+        keyTravel[vk] = 1f;
+        Render();
+    }
+
+    private void OnKeyboardKeyUp(int vk)
+    {
+        keyHeld.Remove(vk);
+        Render();
     }
 
     public void SetExpression(PetExpression expr)
@@ -346,6 +373,19 @@ public class PetForm : AlphaForm
         if (pose.LeftPaw < 0.02f && pose.LeftPaw >= 0) pose.LeftPaw = idlePawLift;
         if (pose.RightPaw < 0.02f && pose.RightPaw >= 0) pose.RightPaw = idlePawLift;
 
+        // 键帽回弹：未按住的键逐帧衰减，衰减到阈值后移除
+        if (keyTravel.Count > 0)
+        {
+            var keys = keyTravel.Keys.ToArray();
+            foreach (var vk in keys)
+            {
+                if (keyHeld.Contains(vk)) continue;
+                float v = keyTravel[vk] * 0.62f;
+                if (v < 0.03f) keyTravel.Remove(vk);
+                else keyTravel[vk] = v;
+            }
+        }
+
         // 眨眼：随机 2-5 秒一次
         if (now - lastBlinkTick > 2200 + (startTick % 3000))
         {
@@ -413,6 +453,8 @@ public class PetForm : AlphaForm
             KeyMouseHook.KeyDown -= OnKeyDown;
             KeyMouseHook.MouseMove -= OnGlobalMouseMove;
             KeyMouseHook.MouseClick -= OnGlobalMouseClick;
+            KeyboardHook.KeyDown -= OnKeyboardKeyDown;
+            KeyboardHook.KeyUp -= OnKeyboardKeyUp;
             animTimer.Stop();
             animTimer.Dispose();
             bubble?.Close();
@@ -441,12 +483,36 @@ public class PetForm : AlphaForm
                 catch { }
             }
 
+            // 键盘场景：先画键盘，猫踩在键盘上沿上方（露出脚掌），叠加键帽下压
+            if (scene == "keyboard")
+            {
+                RenderKeyboardScene(g);
+                return;
+            }
+
             // 矢量绘制（默认，肢体级动画）。scale 叠加宠物大小百分比（30/60/100%）
             float baseScale = Width / 200f;
             float scale = baseScale * (petSize / 100f);
             var renderer = new CatRenderer(g, palette, centerX: Width / 2f, baseY: Height - 14f, scale: scale);
             renderer.Draw(pose);
         });
+    }
+
+    /// <summary>键盘场景渲染：键盘用 BindToCat 绑到猫 scale，猫脚落在键盘上沿上方。</summary>
+    private void RenderKeyboardScene(Graphics g)
+    {
+        // 猫 scale 固定为宠物大小百分比（100% → 1.0），与普通 200 宽窗口口径一致，不因窗口加宽而放大猫
+        float scale = petSize / 100f;
+
+        // BindToCat：键盘宽 = 猫臀宽 × WidthToCatBody，猫基线 = 画布底 - 键盘高 - 空隙
+        var slot = KeyboardRenderer.BindToCat(scale, Width, Height, Width / 2f);
+
+        var kb = new KeyboardRenderer(g, slot.KbX, slot.KbY, slot.KbW, slot.KbH);
+        kb.Draw();
+        kb.DrawKeyTravel(keyTravel);
+
+        var cat = new CatRenderer(g, palette, centerX: Width / 2f, baseY: slot.CatBaseY, scale: slot.CatScale);
+        cat.Draw(pose);
     }
 }
 
@@ -652,5 +718,6 @@ public static class PetManager
         Current = null;
         // 桌宠关闭后释放钩子
         KeyMouseHook.Stop();
+        KeyboardHook.Stop();
     }
 }

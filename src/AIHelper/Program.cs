@@ -12,7 +12,16 @@ static class Program
             return;
         }
 
+        // 离线预览：--preview 打开猫+键盘独立预览窗
+        if (args.Length >= 1 && args[0] == "--preview")
+        {
+            ApplicationConfiguration.Initialize();
+            Pet.CatKeyboardForm.Run();
+            return;
+        }
+
+        // 常驻托盘：启动后只显示托盘图标，主页面等由右键菜单按需打开
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        Application.Run(new TrayAppContext());
     }
 }
