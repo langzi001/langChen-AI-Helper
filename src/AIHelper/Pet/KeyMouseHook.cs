@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace AIHelper.Pet;
 
@@ -11,6 +10,12 @@ public static class KeyMouseHook
 {
     /// <summary>按下某个键（参数为键名，如 "A" / "空格" / "回车"）。</summary>
     public static event Action<string>? KeyDown;
+
+    /// <summary>按下某个键（参数为虚拟键码）。用于键盘场景键帽下压。</summary>
+    public static event Action<uint>? KeyDownVk;
+
+    /// <summary>抬起某个键（参数为虚拟键码）。用于键盘场景键帽回弹。</summary>
+    public static event Action<uint>? KeyUpVk;
 
     /// <summary>鼠标移动（参数为屏幕坐标）。</summary>
     public static event Action<int, int>? MouseMove;
@@ -35,6 +40,8 @@ public static class KeyMouseHook
     private const int WH_MOUSE_LL = 14;
     private const int WM_KEYDOWN = 0x0100;
     private const int WM_SYSKEYDOWN = 0x0104;
+    private const int WM_KEYUP = 0x0101;
+    private const int WM_SYSKEYUP = 0x0105;
     private const int WM_MOUSEMOVE = 0x0200;
     private const int WM_LBUTTONDOWN = 0x0201;
     private const int WM_LBUTTONUP = 0x0202;
@@ -106,15 +113,6 @@ public static class KeyMouseHook
         public POINT pt;
     }
 
-    [DllImport("user32.dll")]
-    private static extern int ToUnicodeEx(uint wVirtKey, uint wScanCode, byte[] lpKeyState, StringBuilder pwszBuff, int cchBuff, uint wFlags, IntPtr dwhkl);
-
-    [DllImport("user32.dll")]
-    private static extern IntPtr GetKeyboardLayout(uint idThread);
-
-    [DllImport("user32.dll")]
-    private static extern bool GetKeyboardState(byte[] lpKeyState);
-
     /// <summary>启动钩子（幂等）。</summary>
     public static void Start()
     {
@@ -157,12 +155,20 @@ public static class KeyMouseHook
 
     private static IntPtr KeyboardCallback(int nCode, IntPtr wParam, IntPtr lParam)
     {
-        if (nCode >= 0 && (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN))
+        if (nCode >= 0)
         {
             var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-            var name = GetKeyName(kb.vkCode);
-            if (name != null)
-                Raise(() => KeyDown?.Invoke(name));
+            if (wParam == (IntPtr)WM_KEYDOWN || wParam == (IntPtr)WM_SYSKEYDOWN)
+            {
+                var name = GetKeyName(kb.vkCode);
+                if (name != null)
+                    Raise(() => KeyDown?.Invoke(name));
+                Raise(() => KeyDownVk?.Invoke(kb.vkCode));
+            }
+            else if (wParam == (IntPtr)WM_KEYUP || wParam == (IntPtr)WM_SYSKEYUP)
+            {
+                Raise(() => KeyUpVk?.Invoke(kb.vkCode));
+            }
         }
         return CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
     }
@@ -199,10 +205,12 @@ public static class KeyMouseHook
             a();
     }
 
-    /// <summary>把虚拟键码映射为可读键名；无法识别返回 null。</summary>
+    /// <summary>把虚拟键码映射为可读键名；无法识别返回 null。
+    /// 纯查表实现：绝不在低级键盘钩子回调里调用 ToUnicodeEx / GetKeyboardState，
+    /// 否则会破坏全局键盘状态与中文输入法（IME），导致其它窗口（含本程序的输入框）无法正常输入。</summary>
     private static string? GetKeyName(uint vk)
     {
-        // 先处理常用特殊键（ToUnicodeEx 对字母/数字/符号更准）
+        // 常用特殊键
         switch (vk)
         {
             case 0x20: return "空格";
@@ -228,24 +236,36 @@ public static class KeyMouseHook
             case 0x78: return "F9"; case 0x79: return "F10"; case 0x7A: return "F11"; case 0x7B: return "F12";
         }
 
-        try
+        // 字母 A-Z
+        if (vk >= 0x41 && vk <= 0x5A) return ((char)vk).ToString();
+        // 主键盘数字 0-9
+        if (vk >= 0x30 && vk <= 0x39) return ((char)vk).ToString();
+        // 小键盘数字 0-9
+        if (vk >= 0x60 && vk <= 0x69) return "小键盘" + (vk - 0x60).ToString();
+        // 小键盘运算符
+        switch (vk)
         {
-            var keyState = new byte[256];
-            GetKeyboardState(keyState);
-            var sb = new StringBuilder(8);
-            var hkl = GetKeyboardLayout(0);
-            int rc = ToUnicodeEx(vk, 0, keyState, sb, sb.Capacity, 0, hkl);
-            if (rc > 0)
-            {
-                var s = sb.ToString();
-                if (!string.IsNullOrWhiteSpace(s)) return s.ToUpperInvariant();
-            }
+            case 0x6A: return "小键盘*";
+            case 0x6B: return "小键盘+";
+            case 0x6D: return "小键盘-";
+            case 0x6E: return "小键盘.";
+            case 0x6F: return "小键盘/";
         }
-        catch { }
-
-        // 兜底：数字/字母
-        if (vk >= 0x30 && vk <= 0x39) return ((char)('0' + (vk - 0x30))).ToString();
-        if (vk >= 0x41 && vk <= 0x5A) return ((char)('A' + (vk - 0x41))).ToString();
+        // 符号键（美式布局近似，仅用于气泡显示）
+        switch (vk)
+        {
+            case 0xBA: return ";";
+            case 0xBB: return "=";
+            case 0xBC: return ",";
+            case 0xBD: return "-";
+            case 0xBE: return ".";
+            case 0xBF: return "/";
+            case 0xC0: return "`";
+            case 0xDB: return "[";
+            case 0xDC: return "\\";
+            case 0xDD: return "]";
+            case 0xDE: return "'";
+        }
         return null;
     }
 }

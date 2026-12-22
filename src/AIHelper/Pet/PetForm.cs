@@ -37,9 +37,13 @@ public class AlphaForm : Form
             var cp = base.CreateParams;
             cp.ExStyle |= 0x00080000; // WS_EX_LAYERED（per-pixel alpha 透明）
             cp.ExStyle |= 0x00000080; // WS_EX_TOOLWINDOW（不进任务栏 & 不进 Alt+Tab）
+            cp.ExStyle |= 0x08000000; // WS_EX_NOACTIVATE（不抢焦点：桌宠/气泡 Show 时不激活自身，避免抢走其它窗口输入框焦点）
             return cp;
         }
     }
+
+    /// <summary>永不激活自身：Show() 时保持当前窗口焦点不变，防止桌宠/按键气泡抢走输入框焦点。</summary>
+    protected override bool ShowWithoutActivation => true;
 
     /// <summary>渲染一帧。子类必须 override。</summary>
     public virtual void Render() { }
@@ -161,9 +165,9 @@ public class PetForm : AlphaForm
     // 键鼠同步
     private readonly System.Windows.Forms.Timer animTimer = new() { Interval = 30 };
     private readonly Random rng = new();
-    private KeyBubbleForm? bubble;       // 按键气泡（独立透明窗体，不透明绘制 + Opacity 淡入淡出）
+    private string? bubbleText;          // 当前按键气泡文字（直接画进本窗体画布，不再用独立窗体，避免抢焦点）
     private long bubbleShowTick;         // 气泡出现时刻
-    private int bubbleStartY;            // 气泡初始屏幕 Y（用于上浮）
+    private float bubbleX, bubbleY;      // 气泡在画布内的位置（相对坐标）
     private readonly CatPalette palette;
     private readonly CatPose pose = new();
     private int pawPhase;          // 敲键盘左右爪交替
@@ -241,7 +245,11 @@ public class PetForm : AlphaForm
         {
             if (e.Button == MouseButtons.Left)
             {
-                if (!dragging) Close();
+                if (!dragging)
+                {
+                    // 单击关闭桌宠：走 PetManager.Stop 统一释放全局钩子，避免钩子残留干扰输入
+                    PetManager.Stop();
+                }
                 else
                 {
                     // 拖动结束，恢复动画
@@ -259,27 +267,27 @@ public class PetForm : AlphaForm
         KeyMouseHook.MouseMove += OnGlobalMouseMove;
         KeyMouseHook.MouseClick += OnGlobalMouseClick;
 
-        // 键盘场景：订阅键盘钩子（驱动键帽下压/弹回）
+        // 键盘场景：改用后台线程的 KeyMouseHook 事件（KeyDownVk/KeyUpVk）驱动键帽下压/弹回，
+        // 绝不在 UI 主线程挂 KeyboardHook，避免低级键盘钩子回调阻塞 UI 消息循环、拖垮输入框按键处理。
         if (scene == "keyboard")
         {
-            KeyboardHook.KeyDown += OnKeyboardKeyDown;
-            KeyboardHook.KeyUp += OnKeyboardKeyUp;
-            KeyboardHook.Start();
+            KeyMouseHook.KeyDownVk += OnKeyboardKeyDown;
+            KeyMouseHook.KeyUpVk += OnKeyboardKeyUp;
         }
     }
 
-    private void OnKeyboardKeyDown(int vk)
+    private void OnKeyboardKeyDown(uint vk)
     {
-        if (!KeyboardRenderer.HasKey(vk)) return;
-        keyHeld.Add(vk);
-        keyTravel[vk] = 1f;
-        Render();
+        if (!KeyboardRenderer.HasKey((int)vk)) return;
+        keyHeld.Add((int)vk);
+        keyTravel[(int)vk] = 1f;
+        // 不在此同步 Render()，交给 30ms 动画定时器统一重绘，避免按键回调阻塞 UI 线程
     }
 
-    private void OnKeyboardKeyUp(int vk)
+    private void OnKeyboardKeyUp(uint vk)
     {
-        keyHeld.Remove(vk);
-        Render();
+        keyHeld.Remove((int)vk);
+        // 不在此同步 Render()，交给 30ms 动画定时器统一重绘
     }
 
     public void SetExpression(PetExpression expr)
@@ -296,7 +304,7 @@ public class PetForm : AlphaForm
         if (pawPhase == 0) { pose.RightPaw = 1.0f; pose.LeftPaw = 0f; }
         else { pose.LeftPaw = 1.0f; pose.RightPaw = 0f; }
         ShowKeyBubble(key);
-        Render();
+        // 不在此同步 Render()，交给 30ms 动画定时器统一重绘，避免每次按键阻塞 UI 线程
     }
 
     private void OnGlobalMouseMove(int x, int y)
@@ -397,26 +405,13 @@ public class PetForm : AlphaForm
             pose.Blink = Math.Max(0, pose.Blink - 0.20f);
         }
 
-        // 气泡淡出：出现后逐渐上浮并变透明，约 900ms 完全消失（浮空消失效果）
-        if (bubble != null)
+        // 气泡淡出：出现后约 900ms 完全消失（直接画进画布，无独立窗体）
+        if (bubbleText != null)
         {
             long dt = now - bubbleShowTick;
-            float life = dt / 900f;
-            if (life >= 1f)
+            if (dt >= 900)
             {
-                bubble.Close();
-                bubble.Dispose();
-                bubble = null;
-            }
-            else
-            {
-                // 前 15% 淡入，之后线性淡出
-                float alpha = life < 0.15f ? life / 0.15f : 1f - (life - 0.15f) / 0.85f;
-                bubble.AlphaOpacity = Math.Clamp(alpha, 0f, 1f);
-                // 上浮：淡出阶段向上漂移
-                float rise = life < 0.15f ? 0f : (life - 0.15f) / 0.85f * 22f;
-                bubble.Top = bubbleStartY - (int)rise;
-                bubble.Submit();
+                bubbleText = null;
             }
         }
 
@@ -430,19 +425,9 @@ public class PetForm : AlphaForm
         float scale = (Width / 200f) * (petSize / 100f);
         float baseY = Height - 14f;
         float pawTop = baseY - 40f * scale;                    // 爪上方起点
-        float px = rng.Next((int)(Width * 0.18f), (int)(Width * 0.82f));
-        float py = rng.Next((int)(pawTop - 85f * scale), (int)(pawTop - 15f * scale));
-
-        // 关闭上一个气泡
-        bubble?.Close();
-        bubble?.Dispose();
-
-        // 独立气泡窗体：per-pixel alpha 分层，AlphaOpacity 控制淡入淡出
-        bubble = new KeyBubbleForm(key, scale);
-        bubble.Location = new Point(Left + (int)px - bubble.Width / 2, Top + (int)py - bubble.Height / 2);
-        bubbleStartY = bubble.Top;
-        bubble.AlphaOpacity = 0;
-        bubble.Show();
+        bubbleX = rng.Next((int)(Width * 0.18f), (int)(Width * 0.82f));
+        bubbleY = rng.Next((int)(pawTop - 85f * scale), (int)(pawTop - 15f * scale));
+        bubbleText = key;
         bubbleShowTick = Environment.TickCount64;
     }
 
@@ -453,13 +438,11 @@ public class PetForm : AlphaForm
             KeyMouseHook.KeyDown -= OnKeyDown;
             KeyMouseHook.MouseMove -= OnGlobalMouseMove;
             KeyMouseHook.MouseClick -= OnGlobalMouseClick;
-            KeyboardHook.KeyDown -= OnKeyboardKeyDown;
-            KeyboardHook.KeyUp -= OnKeyboardKeyUp;
+            KeyMouseHook.KeyDownVk -= OnKeyboardKeyDown;
+            KeyMouseHook.KeyUpVk -= OnKeyboardKeyUp;
             animTimer.Stop();
             animTimer.Dispose();
-            bubble?.Close();
-            bubble?.Dispose();
-            bubble = null;
+            bubbleText = null;
         }
         base.Dispose(disposing);
     }
@@ -487,6 +470,7 @@ public class PetForm : AlphaForm
             if (scene == "keyboard")
             {
                 RenderKeyboardScene(g);
+                DrawKeyBubble(g);
                 return;
             }
 
@@ -495,7 +479,68 @@ public class PetForm : AlphaForm
             float scale = baseScale * (petSize / 100f);
             var renderer = new CatRenderer(g, palette, centerX: Width / 2f, baseY: Height - 14f, scale: scale);
             renderer.Draw(pose);
+
+            // 按键气泡直接画进本窗体画布（不再用独立窗体，避免抢焦点）
+            DrawKeyBubble(g);
         });
+    }
+
+    /// <summary>把按键气泡画进当前画布（含淡入淡出 + 上浮），彻底避免独立窗体抢焦点。</summary>
+    private void DrawKeyBubble(Graphics g)
+    {
+        if (bubbleText == null) return;
+
+        float scale = (Width / 200f) * (petSize / 100f);
+        long dt = Environment.TickCount64 - bubbleShowTick;
+        float life = dt / 900f;
+        if (life >= 1f) { bubbleText = null; return; }
+
+        // 前 15% 淡入，之后线性淡出
+        float alpha = life < 0.15f ? life / 0.15f : 1f - (life - 0.15f) / 0.85f;
+        if (alpha <= 0.01f) return;
+        // 上浮：淡出阶段向上漂移
+        float rise = life < 0.15f ? 0f : (life - 0.15f) / 0.85f * 22f * scale;
+        float cx = bubbleX;
+        float cy = bubbleY - rise;
+
+        int padX = (int)Math.Round(9f * scale);
+        int padY = (int)Math.Round(5f * scale);
+        float radius = 8f * scale;
+        using var font = new Font("黑体", Math.Max(6f, 9f * scale), FontStyle.Bold);
+        var sz = g.MeasureString(bubbleText, font);
+        float w = sz.Width + padX * 2;
+        float h = sz.Height + padY * 2;
+        float x = cx - w / 2f;
+        float y = cy - h / 2f;
+
+        int a = (int)Math.Clamp(alpha * 255f, 0f, 255f);
+        // 柔和阴影（底部偏移）
+        float shadowOff = 2f * scale;
+        using (var shadow = new SolidBrush(Color.FromArgb((int)(70 * alpha), 0, 0, 0)))
+            g.FillPath(shadow, RoundedRect(new RectangleF(x + shadowOff, y + shadowOff + 1, w, h), radius));
+        // 白底圆角 + 黑边
+        var rect = new RectangleF(x, y, w, h);
+        using var path = RoundedRect(rect, radius);
+        using (var bg = new SolidBrush(Color.FromArgb(a, 252, 252, 252)))
+            g.FillPath(bg, path);
+        using (var border = new Pen(Color.FromArgb(a, 40, 40, 40), 1.3f * scale))
+            g.DrawPath(border, path);
+        // 文字
+        using var textBrush = new SolidBrush(Color.FromArgb(a, 25, 25, 25));
+        var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+        g.DrawString(bubbleText, font, textBrush, new RectangleF(x, y, w, h), sf);
+    }
+
+    private static GraphicsPath RoundedRect(RectangleF r, float radius)
+    {
+        var path = new GraphicsPath();
+        float d = radius * 2;
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
     }
 
     /// <summary>键盘场景渲染：键盘用 BindToCat 绑到猫 scale，猫脚落在键盘上沿上方。</summary>
@@ -513,85 +558,6 @@ public class PetForm : AlphaForm
 
         var cat = new CatRenderer(g, palette, centerX: Width / 2f, baseY: slot.CatBaseY, scale: slot.CatScale);
         cat.Draw(pose);
-    }
-}
-
-/// <summary>按键气泡：per-pixel alpha 分层窗体，白底+黑边+阴影，尺寸与猫的比例锁定；整窗 AlphaOpacity 做淡入淡出。</summary>
-public class KeyBubbleForm : AlphaForm
-{
-    private readonly string text;
-    private readonly float scale;
-
-    public KeyBubbleForm(string text, float scale)
-    {
-        this.text = text;
-        this.scale = scale;
-
-        // 尺寸随 scale 缩放（猫变大 → 气泡同步变大）
-        int padX = (int)Math.Round(9f * scale);
-        int padY = (int)Math.Round(5f * scale);
-        using var font = MakeFont();
-        using var g = CreateGraphics();
-        var sz = g.MeasureString(text, font);
-        g.Dispose();
-        int w = (int)Math.Ceiling(sz.Width) + padX * 2 + 6;   // +6 留给阴影
-        int h = (int)Math.Ceiling(sz.Height) + padY * 2 + 6;
-        Size = new Size(w, h);
-    }
-
-    private Font MakeFont()
-    {
-        float size = 9f * scale;
-        if (size < 6f) size = 6f;
-        return new Font("黑体", size, FontStyle.Bold);
-    }
-
-    public override void Render()
-    {
-        if (Width <= 0 || Height <= 0) return;
-        RenderFrame(g =>
-        {
-            int padX = (int)Math.Round(9f * scale);
-            int padY = (int)Math.Round(5f * scale);
-            float radius = 8f * scale;
-
-            using var font = MakeFont();
-            var sz = g.MeasureString(text, font);
-            float w = sz.Width + padX * 2;
-            float h = sz.Height + padY * 2;
-            float x = (Width - w) / 2f;
-            float y = (Height - h) / 2f - 1f;
-
-            // 柔和阴影：底部偏移
-            float shadowOff = 2f * scale;
-            using (var shadow = new SolidBrush(Color.FromArgb(70, 0, 0, 0)))
-                g.FillPath(shadow, RoundedRect(new RectangleF(x + shadowOff, y + shadowOff + 1, w, h), radius));
-
-            // 白底圆角 + 黑边
-            var rect = new RectangleF(x, y, w, h);
-            using var path = RoundedRect(rect, radius);
-            using (var bg = new SolidBrush(Color.FromArgb(252, 252, 252)))   // 微米白，纯白环境也看得出
-                g.FillPath(bg, path);
-            using (var border = new Pen(Color.FromArgb(40, 40, 40), 1.3f * scale))
-                g.DrawPath(border, path);
-
-            // 文字（黑体，小字号）
-            using var textBrush = new SolidBrush(Color.FromArgb(25, 25, 25));
-            var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(text, font, textBrush, new RectangleF(x, y, w, h), sf);
-        });
-    }
-
-    private static GraphicsPath RoundedRect(RectangleF r, float radius)
-    {
-        var path = new GraphicsPath();
-        float d = radius * 2;
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
     }
 }
 
