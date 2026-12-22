@@ -134,6 +134,20 @@ public sealed class KeyboardRenderer
             lock (Gate)
             {
                 if (_sprite != null) return _sprite;
+                // 优先读 exe 内嵌资源（单文件发布自带贴图，无需同级 Assets 目录）
+                try
+                {
+                    using var rs = typeof(KeyboardRenderer).Assembly
+                        .GetManifestResourceStream("AIHelper.Assets.keyboard-a-view.png");
+                    if (rs != null)
+                    {
+                        using var embedded = new Bitmap(rs);
+                        _sprite = new Bitmap(embedded);   // 复制一份，脱离资源流生命周期
+                        return _sprite;
+                    }
+                }
+                catch { /* 内嵌读取失败则回退磁盘 */ }
+                // 回退：磁盘路径（开发期 / 用户自定义替换贴图）
                 var path = FindSpritePath();
                 if (path == null) return null;
                 using var tmp = new Bitmap(path);
