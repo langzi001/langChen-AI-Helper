@@ -149,7 +149,7 @@ public class AlphaForm : Form
     private static extern bool DeleteDC(IntPtr hdc);
 }
 
-/// <summary>桌宠窗体：透明异形 + PNG 素材 + 拖动/单击 + 换宠对峙动画 + 键鼠同步。</summary>
+/// <summary>桌宠窗体：透明异形 + PNG 素材 + 拖动 + 换宠对峙动画 + 键鼠同步。</summary>
 public class PetForm : AlphaForm
 {
     private readonly string type;
@@ -245,16 +245,9 @@ public class PetForm : AlphaForm
         {
             if (e.Button == MouseButtons.Left)
             {
-                if (!dragging)
-                {
-                    // 单击关闭桌宠：走 PetManager.Stop 统一释放全局钩子，避免钩子残留干扰输入
-                    PetManager.Stop();
-                }
-                else
-                {
-                    // 拖动结束，恢复动画
-                    if (!animTimer.Enabled) animTimer.Start();
-                }
+                // 已去掉「单击关闭」：单击不做任何动作，关闭走托盘菜单 / 桌宠页。
+                // 拖动结束，恢复动画
+                if (dragging && !animTimer.Enabled) animTimer.Start();
                 dragging = false;
             }
         };

@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using AIHelper.Common;
+using AIHelper.Pet;
 using AIHelper.Services;
 
 namespace AIHelper.Pages;
@@ -234,45 +235,16 @@ public class ClockPage
 
         var screen = Screen.PrimaryScreen!.WorkingArea;
 
-        // 悬浮球：背景色设为球的颜色，避免抗锯齿边缘混合出黑边
+        // 悬浮球：光滑 3D 球模型（体积光 + 边缘轮廓 + 高光 + 接触阴影），颜色仍取自配置 bgColor。
+        // 用 per-pixel alpha 分层窗体（AlphaForm）承载：阴影与抗锯齿边缘干净透明，且永不抢焦点。
         var ballBase = Theme.FromHex(cfg.bgColor) ?? Theme.Amber;
-        ballForm = new Form
+        ballForm = new ClockBallForm(ballBase)
         {
-            FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
-            ShowInTaskbar = false, TopMost = true, BackColor = ballBase,
-            Size = new Size(44, 44), Location = new Point(screen.Right - 60, screen.Bottom - 80)
-        };
-        Win32.MarkToolWindow(ballForm);   // 悬浮球不进任务栏 & Alt+Tab
-        SetRoundRegion(ballForm, 44);
-        ballForm.Paint += (s, e) =>
-        {
-            var g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            var baseColor = Theme.FromHex(cfg.bgColor) ?? Theme.Amber;
-
-            // 填满整个 44x44 圆形区域，杜绝黑边
-            var rect = new Rectangle(0, 0, ballForm.Width, ballForm.Height);
-            using var path = new GraphicsPath();
-            path.AddEllipse(rect);
-
-            // 径向渐变模拟球体立体感：高光偏左上（亮）→ 边缘（暗）
-            using var pgb = new PathGradientBrush(path)
-            {
-                CenterColor = Blend(baseColor, Color.White, 0.45f),
-                SurroundColors = new[] { Blend(baseColor, Color.Black, 0.45f) },
-                CenterPoint = new PointF(rect.Width * 0.36f, rect.Height * 0.32f)
-            };
-            g.FillPath(pgb, path);
-
-            // 左上高光点，强化球面反光
-            using var hl = new SolidBrush(Color.FromArgb(150, 255, 255, 255));
-            g.FillEllipse(hl, rect.Width * 0.24f, rect.Height * 0.18f, rect.Width * 0.30f, rect.Height * 0.26f);
-            using var hl2 = new SolidBrush(Color.FromArgb(70, 255, 255, 255));
-            g.FillEllipse(hl2, rect.Width * 0.40f, rect.Height * 0.10f, rect.Width * 0.16f, rect.Height * 0.12f);
+            Location = new Point(screen.Right - 60, screen.Bottom - 80)
         };
         ballForm.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnBallDragStart(); };
         ballForm.MouseMove += (s, e) => OnBallDragMove(e);
-        ballForm.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) OnBallClick(); };
+        // 已去掉「单击关闭」交互：单击悬浮球不做任何动作，关闭走托盘菜单。
         ballForm.MouseEnter += (s, e) => ShowCard(cfg);
         ballForm.Show();
 
@@ -393,29 +365,17 @@ public class ClockPage
     }
 
     private static Point ballDragOffset = Point.Empty;
-    private static bool ballDragging = false;
 
     private static void OnBallDragStart()
     {
-        ballDragging = false;
         ballDragOffset = new Point(Cursor.Position.X - ballForm!.Left, Cursor.Position.Y - ballForm.Top);
     }
 
     private static void OnBallDragMove(MouseEventArgs e)
     {
         if (ballForm == null || e.Button != MouseButtons.Left) return;
-        ballDragging = true;
         ballForm.Location = new Point(Cursor.Position.X - ballDragOffset.X, Cursor.Position.Y - ballDragOffset.Y);
-    }
-
-    private static void OnBallClick()
-    {
-        if (!ballDragging)
-        {
-            // 单击关闭
-            StopClock();
-        }
-        ballDragging = false;
+        (ballForm as AlphaForm)?.Submit();   // 分层窗体移动后重新提交画布，确保球随窗口位置同步
     }
 
     private static void ShowCard(ClockConfig cfg)
@@ -538,6 +498,28 @@ public class ClockPage
         cardForm = null;
     }
 
+    /// <summary>
+    /// 工作钟悬浮球：光滑 3D 球（BallRenderer，体积光+边缘轮廓+高光+接触阴影），
+    /// per-pixel alpha 分层窗体，颜色来自配置 bgColor。
+    /// 窗体 52x52：球心 (26,23)、半径 21（球直径 42，与旧版 44 视觉接近），下方留出接触阴影空间。
+    /// </summary>
+    private sealed class ClockBallForm : AlphaForm
+    {
+        private readonly Color color;
+
+        public ClockBallForm(Color color)
+        {
+            this.color = color;
+            Size = new Size(52, 52);
+        }
+
+        public override void Render()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            RenderFrame(g => new BallRenderer(g).Draw(26f, 23f, 21f, color));
+        }
+    }
+
     // ================= 工具 =================
     private static GraphicsPath RoundedRect(Rectangle r, int radius)
     {
@@ -551,13 +533,6 @@ public class ClockPage
         return path;
     }
 
-    private static void SetRoundRegion(Form form, int diameter)
-    {
-        using var path = new GraphicsPath();
-        path.AddEllipse(0, 0, diameter, diameter);
-        form.Region = new Region(path);
-    }
-
     /// <summary>给任意控件设置圆角矩形 Region。</summary>
     private static void SetControlRoundRegion(Control ctrl, int radius)
     {
@@ -566,15 +541,6 @@ public class ClockPage
         int r = Math.Min(radius, Math.Min(w, h) / 2);
         using var path = RoundedRect(new Rectangle(0, 0, w, h), r);
         ctrl.Region = new Region(path);
-    }
-
-    /// <summary>把颜色与目标色按比例混合，t∈[0,1] 为 target 的占比。</summary>
-    private static Color Blend(Color c, Color target, float t)
-    {
-        int r = (int)(c.R + (target.R - c.R) * t);
-        int g = (int)(c.G + (target.G - c.G) * t);
-        int b = (int)(c.B + (target.B - c.B) * t);
-        return Color.FromArgb(c.A, r, g, b);
     }
 
     private static Label MakeLabel(string text, Point loc) => new()
