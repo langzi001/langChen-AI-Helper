@@ -30,52 +30,27 @@ public class PetPage
         var dlg = new Form
         {
             Text = "桌宠", Size = new Size(470, 420),
-            StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedSingle,
-            MaximizeBox = false, BackColor = Theme.Bg, Font = new Font("微软雅黑", 10f),
-            TopMost = true   // 新窗口置顶，盖在其他窗口上面
         };
+        Ui.StyleDialog(dlg);
+        dlg.TopMost = true;   // 新窗口置顶，盖在其他窗口上面
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
-        var lblTitle = new Label
-        {
-            Text = "桌宠", Font = Theme.FontTitle, ForeColor = Theme.White, BackColor = Theme.Bg,
-            Size = new Size(430, 46), Location = new Point(20, 20), TextAlign = ContentAlignment.MiddleCenter
-        };
-        dlg.Controls.Add(lblTitle);
+        dlg.Controls.Add(Ui.Title("桌宠", new Point(28, 20)));
+        dlg.Controls.Add(Ui.Sub("配置、召唤或关闭桌面宠物", new Point(28, 54)));
 
-        var btnCfg = new Button
-        {
-            Text = "宠物配置", FlatStyle = FlatStyle.Flat, BackColor = Theme.Blue, ForeColor = Theme.White,
-            Font = Theme.FontBtn, Size = new Size(380, 62), Location = new Point(45, 100), Cursor = Cursors.Hand
-        };
-        btnCfg.FlatAppearance.BorderSize = 0;
+        var btnCfg = Ui.Nav("宠物配置", Theme.Blue, new Point(28, 96), new Size(398, 54));
         btnCfg.Click += (s, e) => ShowPetConfig();
         dlg.Controls.Add(btnCfg);
 
-        var btnSummon = new Button
-        {
-            Text = "召唤宠物", FlatStyle = FlatStyle.Flat, BackColor = Theme.Pink, ForeColor = Theme.White,
-            Font = Theme.FontBtn, Size = new Size(380, 62), Location = new Point(45, 180), Cursor = Cursors.Hand
-        };
-        btnSummon.FlatAppearance.BorderSize = 0;
+        var btnSummon = Ui.Nav("召唤宠物", Theme.Pink, new Point(28, 160), new Size(398, 54));
         btnSummon.Click += (s, e) => Summon();
         dlg.Controls.Add(btnSummon);
 
-        var btnClose = new Button
-        {
-            Text = "关闭宠物", FlatStyle = FlatStyle.Flat, BackColor = Theme.Gray, ForeColor = Theme.White,
-            Font = Theme.FontBtn, Size = new Size(380, 52), Location = new Point(45, 260), Cursor = Cursors.Hand
-        };
-        btnClose.FlatAppearance.BorderSize = 0;
+        var btnClose = Ui.Ghost("关闭宠物", new Point(28, 228), new Size(398, 46));
         btnClose.Click += (s, e) => PetManager.Stop();
         dlg.Controls.Add(btnClose);
 
-        var btnBack = new Button
-        {
-            Text = "返回", FlatStyle = FlatStyle.Flat, BackColor = Theme.Gray, ForeColor = Theme.White,
-            Font = Theme.FontBtn, Size = new Size(380, 52), Location = new Point(45, 320), Cursor = Cursors.Hand
-        };
-        btnBack.FlatAppearance.BorderSize = 0;
+        var btnBack = Ui.Ghost("返回", new Point(28, 284), new Size(398, 46));
         btnBack.Click += (s, e) => dlg.Close();
         dlg.Controls.Add(btnBack);
 
@@ -88,35 +63,24 @@ public class PetPage
         var dlg = new Form
         {
             Text = "宠物配置", Size = new Size(470, 470),
-            StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedSingle,
-            MaximizeBox = false, BackColor = Theme.Bg, Font = new Font("微软雅黑", 10f),
-            TopMost = true   // 新窗口置顶，盖在其他窗口上面
         };
+        Ui.StyleDialog(dlg);
+        dlg.TopMost = true;   // 新窗口置顶，盖在其他窗口上面
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
-        var lblTitle = new Label
-        {
-            Text = "宠物配置", Font = Theme.FontPanel, ForeColor = Theme.White, BackColor = Theme.Bg,
-            Size = new Size(430, 30), Location = new Point(20, 10), TextAlign = ContentAlignment.MiddleCenter
-        };
-        dlg.Controls.Add(lblTitle);
-
-        var lblTip = new Label
-        {
-            Text = "选择一个宠物（8 只猫，对齐 Clack Clack 阵容）", Font = Theme.FontTip, ForeColor = Theme.Sub, BackColor = Theme.Bg,
-            Size = new Size(430, 20), Location = new Point(20, 44)
-        };
+        dlg.Controls.Add(Ui.Title("宠物配置", new Point(20, 10), 414));
+        var lblTip = Ui.Sub("选择一个宠物（8 只猫，对齐 Clack Clack 阵容）", new Point(20, 44));
         dlg.Controls.Add(lblTip);
 
         // 单选宠物列表
         var radioGroup = new Dictionary<string, RadioButton>();
         var types = PetRenderer.AllTypes;
-        int x0 = 20, y0 = 70, cols = 3, cw = 135, ch = 34;
+        int x0 = 20, y0 = 74, cols = 3, cw = 135, ch = 34;
         for (int i = 0; i < types.Length; i++)
         {
             var rb = new RadioButton
             {
-                Text = types[i], Font = Theme.FontLbl, ForeColor = Theme.White, BackColor = Theme.Bg,
+                Text = types[i], Font = Theme.FontLbl, ForeColor = Theme.Text, BackColor = Theme.Bg,
                 Size = new Size(cw, ch), Location = new Point(x0 + (i % cols) * (cw + 5), y0 + (i / cols) * ch)
             };
             radioGroup[types[i]] = rb;
@@ -126,7 +90,7 @@ public class PetPage
         // 敲键盘场景
         var chkKeyboard = new CheckBox
         {
-            Text = "敲键盘场景（宠物呈敲键盘姿态）", Font = Theme.FontLbl, ForeColor = Theme.White, BackColor = Theme.Bg,
+            Text = "敲键盘场景（宠物呈敲键盘姿态）", Font = Theme.FontLbl, ForeColor = Theme.Text, BackColor = Theme.Bg,
             Size = new Size(420, 24), Location = new Point(20, 210)
         };
         dlg.Controls.Add(chkKeyboard);
@@ -134,7 +98,7 @@ public class PetPage
         // 宠物大小
         var lblSize = new Label
         {
-            Text = "宠物大小：100%", Font = Theme.FontLbl, ForeColor = Theme.White, BackColor = Theme.Bg,
+            Text = "宠物大小：100%", Font = Theme.FontLbl, ForeColor = Theme.Text, BackColor = Color.Transparent,
             Size = new Size(200, 24), Location = new Point(20, 244)
         };
         dlg.Controls.Add(lblSize);
@@ -170,12 +134,7 @@ public class PetPage
             radioGroup[types[0]].Checked = true;
         }
 
-        var btnSave = new Button
-        {
-            Text = "确认配置", FlatStyle = FlatStyle.Flat, BackColor = Theme.Green, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = new Size(414, 40), Location = new Point(20, 318), Cursor = Cursors.Hand
-        };
-        btnSave.FlatAppearance.BorderSize = 0;
+        var btnSave = Ui.Button("确认配置", Theme.Green, Theme.GreenH, new Point(20, 318), new Size(414, 40));
         btnSave.Click += (s, e) =>
         {
             var sel = radioGroup.FirstOrDefault(kv => kv.Value.Checked).Key;
@@ -189,12 +148,7 @@ public class PetPage
         };
         dlg.Controls.Add(btnSave);
 
-        var btnBack = new Button
-        {
-            Text = "返回", FlatStyle = FlatStyle.Flat, BackColor = Theme.Gray, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = new Size(414, 40), Location = new Point(20, 366), Cursor = Cursors.Hand
-        };
-        btnBack.FlatAppearance.BorderSize = 0;
+        var btnBack = Ui.Ghost("返回", new Point(20, 366), new Size(414, 40));
         btnBack.Click += (s, e) => dlg.Close();
         dlg.Controls.Add(btnBack);
 

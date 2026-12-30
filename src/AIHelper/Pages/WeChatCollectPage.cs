@@ -29,56 +29,44 @@ public class WeChatCollectPage
     {
         this.host = host;
         Panel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Visible = false };
+        Panel.Controls.Add(Ui.Title("群聊数据收集", new Point(20, 8)));
 
-        var lblTitle = new Label
-        {
-            Text = "微信 · 群聊数据收集", Font = Theme.FontPanel, ForeColor = Theme.White, BackColor = Theme.Bg,
-            Size = new Size(430, 30), Location = new Point(20, 6), TextAlign = ContentAlignment.MiddleCenter
-        };
-        Panel.Controls.Add(lblTitle);
-
-        var btnConnect = MakeButton("对接微信", Theme.Green, Theme.GreenH, new Point(20, 40), new Size(414, 40));
+        var btnConnect = Ui.Button("对接微信", Theme.Green, Theme.GreenH, new Point(20, 48), new Size(414, 40));
         btnConnect.Click += async (s, e) => await ConnectAsync();
         Panel.Controls.Add(btnConnect);
 
-        Panel.Controls.Add(MakeLabel("点「对接微信」自动关联并加载群聊，选群后点下方按钮收集前一天数据，再点「AI分析」", new Point(20, 86)));
-        Panel.Controls.Add(MakeLabel("选择群聊（可搜索）", new Point(20, 108)));
-
-        cmbGroup = new ComboBox
+        Panel.Controls.Add(new Label
         {
-            DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, FlatStyle = FlatStyle.Flat,
-            Size = new Size(414, 26), Location = new Point(20, 126)
-        };
+            Text = "对接后选择群聊，收集前一天数据，再点「AI分析」",
+            Font = Theme.FontTip, ForeColor = Theme.Sub, BackColor = Color.Transparent,
+            Size = new Size(414, 18), Location = new Point(20, 94)
+        });
+        Panel.Controls.Add(Ui.Label("选择群聊（可搜索）", new Point(20, 114)));
+
+        cmbGroup = Ui.Combo(new Point(20, 132), new Size(414, 26));
+        cmbGroup.AutoCompleteMode = AutoCompleteMode.SuggestAppend;
+        cmbGroup.AutoCompleteSource = AutoCompleteSource.ListItems;
         Panel.Controls.Add(cmbGroup);
 
-        var btnReadYesterday = MakeButton("收集前一天聊天数据", Theme.Cyan, Theme.CyanH, new Point(20, 160), new Size(414, 40));
+        var btnReadYesterday = Ui.Button("收集前一天聊天数据", Theme.Cyan, Theme.CyanH, new Point(20, 166), new Size(414, 40));
         btnReadYesterday.Click += async (s, e) => await CollectAsync();
         Panel.Controls.Add(btnReadYesterday);
 
-        Panel.Controls.Add(MakeLabel("分析结果（DeepSeek 分析后回填到这里）", new Point(20, 208)));
+        Panel.Controls.Add(Ui.Label("分析结果（DeepSeek 分析后回填到这里）", new Point(20, 214)));
 
-        txtPaste = new TextBox
-        {
-            Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, BorderStyle = BorderStyle.FixedSingle,
-            Size = new Size(414, 230), Location = new Point(20, 226)
-        };
+        txtPaste = Ui.Input(new Point(20, 232), new Size(414, 220), multiline: true);
         Panel.Controls.Add(txtPaste);
 
-        var btnSendToAI = MakeButton("AI分析", Theme.Blue, Theme.BlueH, new Point(20, 462), new Size(414, 40));
+        var btnSendToAI = Ui.Button("AI分析", Theme.Blue, Theme.BlueH, new Point(20, 462), new Size(414, 40));
         btnSendToAI.Click += async (s, e) => await AnalyzeAsync();
         Panel.Controls.Add(btnSendToAI);
 
-        lblTip = new Label
-        {
-            Text = "", Font = Theme.FontTip, ForeColor = Theme.Amber, BackColor = Theme.Bg,
-            Size = new Size(430, 30), Location = new Point(20, 508), TextAlign = ContentAlignment.MiddleCenter
-        };
+        lblTip = Ui.Tip(new Point(20, 508), 414);
+        lblTip.Size = new Size(414, 30);
+        lblTip.TextAlign = ContentAlignment.MiddleLeft;
         Panel.Controls.Add(lblTip);
 
-        var btnBack = MakeButton("返回", Theme.Gray, Theme.GrayH, new Point(20, 544), new Size(414, 40));
+        var btnBack = Ui.Ghost("返回", new Point(20, 544), new Size(414, 40));
         btnBack.Click += (s, e) => host.ShowPanel("life");
         Panel.Controls.Add(btnBack);
     }
@@ -318,22 +306,4 @@ public class WeChatCollectPage
         host.BeginInvoke((Action)(() => Application.DoEvents()));
     }
 
-    private Label MakeLabel(string text, Point loc) => new()
-    {
-        Text = text, Font = Theme.FontTip, ForeColor = Theme.Sub, BackColor = Theme.Bg,
-        Size = new Size(430, 18), Location = loc
-    };
-
-    private Button MakeButton(string text, Color c, Color ch, Point loc, Size size)
-    {
-        var btn = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = size, Location = loc, Cursor = Cursors.Hand
-        };
-        btn.FlatAppearance.BorderSize = 0;
-        btn.MouseEnter += (s, e) => btn.BackColor = ch;
-        btn.MouseLeave += (s, e) => btn.BackColor = c;
-        return btn;
-    }
 }

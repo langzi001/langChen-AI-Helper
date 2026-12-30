@@ -202,9 +202,18 @@ public class PetForm : AlphaForm
 
         int w = scene == "keyboard" ? 220 : 200;
         int h = scene == "keyboard" ? 250 : 200;
-        var screen = Screen.PrimaryScreen!.WorkingArea;
         Size = new Size(w, h);
-        Location = new Point(screen.Right - w - 40, screen.Bottom - h - 20);
+        // 初始点：优先位置记忆（仍在某块物理屏可见），否则目标屏（左邻副屏优先）右下角
+        var petCfg = ConfigService.LoadPetConfig();
+        if (petCfg != null && petCfg.posX != int.MinValue &&
+            ScreenHelper.IsVisiblePosition(new Point(petCfg.posX, petCfg.posY), w, h))
+        {
+            Location = new Point(petCfg.posX, petCfg.posY);
+        }
+        else
+        {
+            Location = ScreenHelper.GetSpawnPoint(w, h, 40, 20);
+        }
 
         startTick = Environment.TickCount64;
         lastBlinkTick = Environment.TickCount64;
@@ -246,8 +255,9 @@ public class PetForm : AlphaForm
             if (e.Button == MouseButtons.Left)
             {
                 // 已去掉「单击关闭」：单击不做任何动作，关闭走托盘菜单 / 桌宠页。
-                // 拖动结束，恢复动画
+                // 拖动结束，恢复动画 + 位置记忆
                 if (dragging && !animTimer.Enabled) animTimer.Start();
+                if (dragging) SavePosition();
                 dragging = false;
             }
         };
@@ -267,6 +277,9 @@ public class PetForm : AlphaForm
             KeyMouseHook.KeyDownVk += OnKeyboardKeyDown;
             KeyMouseHook.KeyUpVk += OnKeyboardKeyUp;
         }
+
+        // 显示器变化（副屏拔出/分辨率改变）导致窗口越界时，自动搬回目标屏初始点
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     private void OnKeyboardKeyDown(uint vk)
@@ -306,8 +319,9 @@ public class PetForm : AlphaForm
         // 视角跟随：根据鼠标相对猫的位置，驱动头转向 + 瞳孔偏移
         var screenCenterX = Left + Width / 2;
         var screenCenterY = Top + Height / 2;
-        float dx = (x - screenCenterX) / (float)Screen.PrimaryScreen!.WorkingArea.Width;
-        float dy = (y - screenCenterY) / (float)Screen.PrimaryScreen!.WorkingArea.Height;
+        var petScreen = Screen.FromControl(this).WorkingArea;   // 按宠物所在屏归一化（副屏上眼神方向才正确）
+        float dx = (x - screenCenterX) / (float)petScreen.Width;
+        float dy = (y - screenCenterY) / (float)petScreen.Height;
         pose.HeadAngle = Math.Clamp(dx, -1f, 1f);
         pose.EyeX = Math.Clamp(dx * 1.6f, -1f, 1f);
         pose.EyeY = Math.Clamp(dy * 1.6f, -1f, 1f);
@@ -433,6 +447,7 @@ public class PetForm : AlphaForm
             KeyMouseHook.MouseClick -= OnGlobalMouseClick;
             KeyMouseHook.KeyDownVk -= OnKeyboardKeyDown;
             KeyMouseHook.KeyUpVk -= OnKeyboardKeyUp;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
             animTimer.Stop();
             animTimer.Dispose();
             bubbleText = null;
@@ -552,6 +567,39 @@ public class PetForm : AlphaForm
         var cat = new CatRenderer(g, palette, centerX: Width / 2f, baseY: slot.CatBaseY, scale: slot.CatScale);
         cat.Draw(pose);
     }
+
+    /// <summary>把当前位置写入桌宠配置（拖动结束 / 断屏搬回后调用，实现位置记忆）。</summary>
+    private void SavePosition()
+    {
+        try
+        {
+            var cfg = ConfigService.LoadPetConfig() ?? new PetConfig { type = type, scene = scene, size = petSize };
+            cfg.posX = Left;
+            cfg.posY = Top;
+            ConfigService.SavePetConfig(cfg);
+        }
+        catch { /* 记忆失败不影响主流程 */ }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // SystemEvents 回调在非 UI 线程，需 marshal 回 UI 线程再操作窗体
+        if (!IsHandleCreated || IsDisposed) return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (IsDisposed) return;
+                if (!ScreenHelper.IsVisiblePosition(Location, Width, Height))
+                {
+                    Location = ScreenHelper.GetSpawnPoint(Width, Height, 40, 20);
+                    Submit();
+                    SavePosition();
+                }
+            }));
+        }
+        catch { /* 窗体已销毁时忽略 */ }
+    }
 }
 
 /// <summary>换宠对峙动画：猫B 生气哈气 → 猫A 受惊退场 → 猫B 上位。</summary>
@@ -570,7 +618,7 @@ public class PetSwapAnimation
         this.newForm = newForm;
         target = new Point(oldForm.Left, oldForm.Top);
 
-        var screen = Screen.PrimaryScreen!.WorkingArea;
+        var screen = Screen.FromControl(oldForm).WorkingArea;   // 从宠物所在屏左缘入场（副屏上不再横穿主屏）
         newForm.Location = new Point(screen.Left - newForm.Width, oldForm.Top); // 从左侧入场（对齐 Clack-Clack）
         newForm.SetExpression(PetExpression.Angry);
 
@@ -594,7 +642,7 @@ public class PetSwapAnimation
             int frames = 14;
             float ratio = Math.Min(1f, t / (float)frames);
             float ease = 1 - (1 - ratio) * (1 - ratio);
-            var screen = Screen.PrimaryScreen!.WorkingArea;
+            var screen = Screen.FromControl(oldForm).WorkingArea;
             int fromX = screen.Left - newForm.Width;
             int toX = target.X - 60;
             int x = (int)(fromX + (toX - fromX) * ease);

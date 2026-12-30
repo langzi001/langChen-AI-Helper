@@ -58,12 +58,7 @@ public class PunctuationPage : ToolPageBase
     public PunctuationPage(MainForm host) : base(host, "中英文标点互换")
     {
         Panel.Controls.Add(MakeLabel("输入文本", new Point(20, 38)));
-        rtbPunct = new RichTextBox
-        {
-            Multiline = true, ScrollBars = RichTextBoxScrollBars.Vertical, Font = Theme.FontLbl,
-            BackColor = Color.White, ForeColor = Color.Black, BorderStyle = BorderStyle.FixedSingle,
-            DetectUrls = false, Size = new Size(414, 150), Location = new Point(20, 56)
-        };
+        rtbPunct = Ui.RichInput(new Point(20, 56), new Size(414, 150));
         Panel.Controls.Add(rtbPunct);
 
         btnToCN = MakePlainButton("转中文标点", Theme.Gray, new Point(20, 214), new Size(200, 44));
@@ -151,11 +146,7 @@ public class TimestampPage : ToolPageBase
     public TimestampPage(MainForm host) : base(host, "时间戳转换")
     {
         Panel.Controls.Add(MakeLabel("转换格式", new Point(20, 38)));
-        var cmbMode = new ComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.FontLbl,
-            Size = new Size(414, 26), Location = new Point(20, 56)
-        };
+        var cmbMode = Ui.Combo(new Point(20, 56), new Size(414, 26), listOnly: true);
         cmbMode.Items.AddRange(new object[] {
             "时间戳(秒) → 日期时间【yyyy-MM-dd HH:mm:ss】",
             "时间戳(毫秒) → 日期时间【yyyy-MM-dd HH:mm:ss.fff】",
@@ -166,11 +157,7 @@ public class TimestampPage : ToolPageBase
         Panel.Controls.Add(cmbMode);
 
         Panel.Controls.Add(MakeLabel("输入内容", new Point(20, 90)));
-        var txtIn = new TextBox
-        {
-            Font = Theme.FontLbl, BackColor = Theme.Input, ForeColor = Theme.White,
-            BorderStyle = BorderStyle.FixedSingle, Size = new Size(414, 26), Location = new Point(20, 108)
-        };
+        var txtIn = Ui.Input(new Point(20, 108), new Size(414, 26));
         Panel.Controls.Add(txtIn);
 
         var btnRun = MakeButton("转换", Theme.Blue, Theme.BlueH, new Point(20, 140), new Size(414, 38));

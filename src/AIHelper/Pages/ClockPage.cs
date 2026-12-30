@@ -1,5 +1,4 @@
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using AIHelper.Common;
 using AIHelper.Pet;
 using AIHelper.Services;
@@ -13,9 +12,11 @@ public class ClockPage
 
     // 配置页控件
     private readonly Panel panelConfig;
-    private readonly Dictionary<string, CheckBox> dayChecks = new();
-    private DateTimePicker dtStart = null!;
-    private DateTimePicker dtEnd = null!;
+    private readonly Dictionary<string, UiChip> dayChecks = new();
+    private UiTimePicker dtStart = null!;
+    private UiTimePicker dtEnd = null!;
+    private UiTimePicker dtLunchStart = null!;
+    private UiTimePicker dtLunchEnd = null!;
     private ComboBox cmbFontColor = null!;
     private ComboBox cmbBgColor = null!;
     private TextBox txtPayday = null!;
@@ -24,28 +25,33 @@ public class ClockPage
 
     // 悬浮球 + 卡片（static：托盘可跨页面实例控制同一份工作钟）
     private static Form? ballForm;
-    private static Form? cardForm;
+    private static ClockCardForm? cardForm;
+    private static ClockDetailForm? detailForm;
+    private static bool detailOpen;
+    private static ClockConfig? runningCfg;
+    private static Point ballDownScreen;
+    private static bool ballDragged;
     private static System.Windows.Forms.Timer? timer;
-    private static Label? timeVal;   // 大号倒计时
-    private static Label? friVal;    // 距周五
-    private static Label? payVal;    // 距发薪
-    private static Label? earnVal;   // 今天赚了
 
     /// <summary>工作钟是否正在运行（悬浮球存在且未销毁）。</summary>
     public static bool IsRunning => ballForm != null && !ballForm.IsDisposed;
+
+    internal Panel ConfigPanel => panelConfig;
 
     public ClockPage(MainForm host)
     {
         this.host = host;
         panelConfig = BuildConfigPanel();
 
-        dtStart = (DateTimePicker)panelConfig.Controls.Find("dtStart", false)[0];
-        dtEnd = (DateTimePicker)panelConfig.Controls.Find("dtEnd", false)[0];
-        cmbFontColor = (ComboBox)panelConfig.Controls.Find("cmbFontColor", false)[0];
-        cmbBgColor = (ComboBox)panelConfig.Controls.Find("cmbBgColor", false)[0];
-        txtPayday = (TextBox)panelConfig.Controls.Find("txtPayday", false)[0];
-        txtIncome = (TextBox)panelConfig.Controls.Find("txtIncome", false)[0];
-        lblTip = (Label)panelConfig.Controls.Find("lblTip", false)[0];
+        dtStart = (UiTimePicker)panelConfig.Controls.Find("dtStart", true)[0];
+        dtEnd = (UiTimePicker)panelConfig.Controls.Find("dtEnd", true)[0];
+        dtLunchStart = (UiTimePicker)panelConfig.Controls.Find("dtLunchStart", true)[0];
+        dtLunchEnd = (UiTimePicker)panelConfig.Controls.Find("dtLunchEnd", true)[0];
+        cmbFontColor = (ComboBox)panelConfig.Controls.Find("cmbFontColor", true)[0];
+        cmbBgColor = (ComboBox)panelConfig.Controls.Find("cmbBgColor", true)[0];
+        txtPayday = (TextBox)panelConfig.Controls.Find("txtPayday", true)[0];
+        txtIncome = (TextBox)panelConfig.Controls.Find("txtIncome", true)[0];
+        lblTip = (Label)panelConfig.Controls.Find("lblTip", true)[0];
 
         LoadConfigForm();
     }
@@ -58,10 +64,9 @@ public class ClockPage
         // 配置页作为独立窗体弹出更直观
         var dlg = new Form
         {
-            Text = "工作钟配置", Size = new Size(470, 620),
-            StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.FixedSingle,
-            MaximizeBox = false, BackColor = Theme.Bg, Font = new Font("微软雅黑", 10f)
+            Text = "工作钟配置", Size = new Size(470, 700),
         };
+        Ui.StyleDialog(dlg);
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
         // 把配置 panel 从 host 移到弹窗
@@ -76,109 +81,102 @@ public class ClockPage
     {
         var p = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
 
-        var lblTitle = new Label
-        {
-            Text = "工作钟配置", Font = Theme.FontPanel, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 30), Location = new Point(20, 10),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        p.Controls.Add(lblTitle);
+        p.Controls.Add(Ui.Title("工作钟配置", new Point(20, 10)));
+        p.Controls.Add(Ui.Sub("上下班、午休、发薪日与悬浮球颜色", new Point(20, 42)));
 
-        // 工作日多选
-        p.Controls.Add(MakeLabel("工作日", new Point(20, 46)));
+        // 排班：工作日胶囊 + 上下班 / 午休
+        var card = Ui.Card(new Point(20, 68), new Size(414, 224));
+        card.Controls.Add(Ui.Label("工作日", new Point(12, 10), 80));
+
+        var btnWeekdays = Ui.Button("一至五", Theme.Input, Theme.SurfaceHover, new Point(242, 8), new Size(72, 26), Theme.FontBtnS);
+        btnWeekdays.Click += (_, _) => SetWorkDays("周一", "周二", "周三", "周四", "周五");
+        card.Controls.Add(btnWeekdays);
+        var btnAll = Ui.Button("全周", Theme.Input, Theme.SurfaceHover, new Point(322, 8), new Size(72, 26), Theme.FontBtnS);
+        btnAll.Click += (_, _) => SetWorkDays("周一", "周二", "周三", "周四", "周五", "周六", "周日");
+        card.Controls.Add(btnAll);
+
         string[] days = { "周一", "周二", "周三", "周四", "周五", "周六", "周日" };
+        string[] shortDays = { "一", "二", "三", "四", "五", "六", "日" };
+        const int chipW = 50, chipH = 32, chipGap = 6, chipX0 = 12, chipY = 42;
         for (int i = 0; i < days.Length; i++)
         {
-            var chk = new CheckBox
-            {
-                Text = days[i], Name = "day_" + days[i], Font = Theme.FontLbl,
-                ForeColor = Theme.White, BackColor = Theme.Bg,
-                Size = new Size(58, 22), Location = new Point(20 + (i % 7) * 58, 64)
-            };
-            dayChecks[days[i]] = chk;
-            p.Controls.Add(chk);
+            var chip = Ui.Chip(shortDays[i], new Point(chipX0 + i * (chipW + chipGap), chipY), new Size(chipW, chipH));
+            chip.Name = "day_" + days[i];
+            dayChecks[days[i]] = chip;
+            card.Controls.Add(chip);
         }
 
-        // 上下班时间
-        p.Controls.Add(MakeLabel("上班时间", new Point(20, 92)));
-        dtStart = new DateTimePicker
-        {
-            Name = "dtStart", Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm",
-            ShowUpDown = true, Font = Theme.FontLbl, Size = new Size(190, 26), Location = new Point(20, 110)
-        };
-        p.Controls.Add(dtStart);
+        card.Controls.Add(Ui.Label("上班时间", new Point(12, 84), 180));
+        dtStart = Ui.TimePicker(new Point(12, 104), new Size(186, 38));
+        dtStart.Name = "dtStart";
+        dtStart.Value = DateTime.Today.AddHours(9);
+        card.Controls.Add(dtStart);
 
-        p.Controls.Add(MakeLabel("下班时间", new Point(244, 92)));
-        dtEnd = new DateTimePicker
-        {
-            Name = "dtEnd", Format = DateTimePickerFormat.Custom, CustomFormat = "HH:mm",
-            ShowUpDown = true, Font = Theme.FontLbl, Size = new Size(190, 26), Location = new Point(244, 110)
-        };
-        p.Controls.Add(dtEnd);
+        card.Controls.Add(Ui.Label("下班时间", new Point(216, 84), 180));
+        dtEnd = Ui.TimePicker(new Point(216, 104), new Size(186, 38));
+        dtEnd.Name = "dtEnd";
+        dtEnd.Value = DateTime.Today.AddHours(18);
+        card.Controls.Add(dtEnd);
+
+        card.Controls.Add(Ui.Label("午休开始", new Point(12, 148), 180));
+        dtLunchStart = Ui.TimePicker(new Point(12, 168), new Size(186, 38));
+        dtLunchStart.Name = "dtLunchStart";
+        dtLunchStart.Value = DateTime.Today.AddHours(12);
+        card.Controls.Add(dtLunchStart);
+
+        card.Controls.Add(Ui.Label("午休结束", new Point(216, 148), 180));
+        dtLunchEnd = Ui.TimePicker(new Point(216, 168), new Size(186, 38));
+        dtLunchEnd.Name = "dtLunchEnd";
+        dtLunchEnd.Value = DateTime.Today.AddHours(13);
+        card.Controls.Add(dtLunchEnd);
+        p.Controls.Add(card);
 
         // 颜色
-        p.Controls.Add(MakeLabel("字体颜色", new Point(20, 140)));
-        cmbFontColor = new ComboBox
-        {
-            Name = "cmbFontColor", DropDownStyle = ComboBoxStyle.DropDown, Font = Theme.FontLbl,
-            Size = new Size(190, 26), Location = new Point(20, 158)
-        };
+        p.Controls.Add(MakeLabel("字体颜色", new Point(20, 308)));
+        cmbFontColor = Ui.Combo(new Point(20, 326), new Size(190, 26));
+        cmbFontColor.Name = "cmbFontColor";
         cmbFontColor.Items.AddRange(ClockColors.Names);
         p.Controls.Add(cmbFontColor);
 
-        p.Controls.Add(MakeLabel("背景颜色", new Point(244, 140)));
-        cmbBgColor = new ComboBox
-        {
-            Name = "cmbBgColor", DropDownStyle = ComboBoxStyle.DropDown, Font = Theme.FontLbl,
-            Size = new Size(190, 26), Location = new Point(244, 158)
-        };
+        p.Controls.Add(MakeLabel("背景颜色", new Point(244, 308)));
+        cmbBgColor = Ui.Combo(new Point(244, 326), new Size(190, 26));
+        cmbBgColor.Name = "cmbBgColor";
         cmbBgColor.Items.AddRange(ClockColors.Names);
         p.Controls.Add(cmbBgColor);
 
         // 发薪日 + 每日收入
-        p.Controls.Add(MakeLabel("发薪日（1-31）", new Point(20, 190)));
-        txtPayday = new TextBox
-        {
-            Name = "txtPayday", Font = Theme.FontLbl, BackColor = Theme.Input, ForeColor = Theme.White,
-            BorderStyle = BorderStyle.FixedSingle, Size = new Size(190, 26), Location = new Point(20, 208)
-        };
+        p.Controls.Add(MakeLabel("发薪日（1-31）", new Point(20, 370)));
+        txtPayday = Ui.Input(new Point(20, 388), new Size(190, 26));
+        txtPayday.Name = "txtPayday";
         p.Controls.Add(txtPayday);
 
-        p.Controls.Add(MakeLabel("每日收入（元）", new Point(244, 190)));
-        txtIncome = new TextBox
-        {
-            Name = "txtIncome", Font = Theme.FontLbl, BackColor = Theme.Input, ForeColor = Theme.White,
-            BorderStyle = BorderStyle.FixedSingle, Size = new Size(190, 26), Location = new Point(244, 208)
-        };
+        p.Controls.Add(MakeLabel("每日收入（元）", new Point(244, 370)));
+        txtIncome = Ui.Input(new Point(244, 388), new Size(190, 26));
+        txtIncome.Name = "txtIncome";
         p.Controls.Add(txtIncome);
 
         // 开启工作钟按钮
-        var btnStart = new Button
-        {
-            Text = "保存并开启工作钟", FlatStyle = FlatStyle.Flat, BackColor = Theme.Green, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = new Size(414, 44), Location = new Point(20, 246), Cursor = Cursors.Hand
-        };
-        btnStart.FlatAppearance.BorderSize = 0;
+        var btnStart = Ui.Button("保存并开启工作钟", Theme.Green, Theme.GreenH, new Point(20, 436), new Size(414, 44));
         btnStart.Click += (s, e) => { if (SaveConfig()) StartClock(); };
         p.Controls.Add(btnStart);
 
-        lblTip = new Label
-        {
-            Name = "lblTip", Text = "", Font = Theme.FontTip, ForeColor = Theme.Amber, BackColor = Theme.Bg,
-            Size = new Size(430, 24), Location = new Point(20, 296), TextAlign = ContentAlignment.MiddleCenter
-        };
+        lblTip = Ui.Tip(new Point(20, 486), 414);
+        lblTip.Name = "lblTip";
+        lblTip.Size = new Size(414, 24);
         p.Controls.Add(lblTip);
 
-        var btnClose = new Button
-        {
-            Text = "关闭", FlatStyle = FlatStyle.Flat, BackColor = Theme.Gray, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = new Size(414, 44), Location = new Point(20, 328), Cursor = Cursors.Hand
-        };
-        btnClose.FlatAppearance.BorderSize = 0;
+        var btnClose = Ui.Ghost("关闭", new Point(20, 514), new Size(414, 44));
         btnClose.Click += (s, e) => { panelConfig.FindForm()?.Close(); };
         p.Controls.Add(btnClose);
 
         return p;
+    }
+
+    private void SetWorkDays(params string[] days)
+    {
+        var set = new HashSet<string>(days);
+        foreach (var kv in dayChecks)
+            kv.Value.Checked = set.Contains(kv.Key);
     }
 
     private void LoadConfigForm()
@@ -190,6 +188,8 @@ public class ClockPage
 
         if (TimeSpan.TryParse(cfg.workStart, out var ts)) dtStart.Value = DateTime.Today.Add(ts);
         if (TimeSpan.TryParse(cfg.workEnd, out var te)) dtEnd.Value = DateTime.Today.Add(te);
+        if (TimeSpan.TryParse(cfg.lunchStart, out var ls)) dtLunchStart.Value = DateTime.Today.Add(ls);
+        if (TimeSpan.TryParse(cfg.lunchEnd, out var le)) dtLunchEnd.Value = DateTime.Today.Add(le);
 
         cmbFontColor.Text = HexToName(cfg.fontColor);
         cmbBgColor.Text = HexToName(cfg.bgColor);
@@ -209,15 +209,23 @@ public class ClockPage
         if (!double.TryParse(txtIncome.Text, out var income) || income < 0)
         { lblTip.Text = "每日收入格式有误"; return false; }
 
+        if (dtLunchEnd.Value.TimeOfDay < dtLunchStart.Value.TimeOfDay)
+        { lblTip.Text = "午休结束需晚于开始；无需午休则两端设成同一时间"; return false; }
+
+        var prev = ConfigService.LoadClockConfig();
         var cfg = new ClockConfig
         {
             workDays = workDays,
             workStart = dtStart.Value.ToString("HH:mm"),
             workEnd = dtEnd.Value.ToString("HH:mm"),
+            lunchStart = dtLunchStart.Value.ToString("HH:mm"),
+            lunchEnd = dtLunchEnd.Value.ToString("HH:mm"),
             fontColor = NameToHex(cmbFontColor.Text),
             bgColor = NameToHex(cmbBgColor.Text),
             payday = payday,
-            dailyIncome = income
+            dailyIncome = income,
+            ballX = prev?.ballX ?? int.MinValue,
+            ballY = prev?.ballY ?? int.MinValue,
         };
 
         if (!ConfigService.SaveClockConfig(cfg)) { lblTip.Text = "配置写入失败，请重试"; return false; }
@@ -233,131 +241,56 @@ public class ClockPage
         var cfg = ConfigService.LoadClockConfig();
         if (cfg == null) return;
 
-        var screen = Screen.PrimaryScreen!.WorkingArea;
-
         // 悬浮球：光滑 3D 球模型（体积光 + 边缘轮廓 + 高光 + 接触阴影），颜色仍取自配置 bgColor。
         // 用 per-pixel alpha 分层窗体（AlphaForm）承载：阴影与抗锯齿边缘干净透明，且永不抢焦点。
         var ballBase = Theme.FromHex(cfg.bgColor) ?? Theme.Amber;
+        // 初始点：优先位置记忆（仍在某块物理屏可见），否则目标屏（左邻副屏优先）右下角
+        Point ballLocation;
+        if (cfg.ballX != int.MinValue && ScreenHelper.IsVisiblePosition(new Point(cfg.ballX, cfg.ballY), 52, 52))
+            ballLocation = new Point(cfg.ballX, cfg.ballY);
+        else
+            ballLocation = ScreenHelper.GetSpawnPoint(52, 52, 8, 28);   // 等价旧式 Right-60 / Bottom-80
         ballForm = new ClockBallForm(ballBase)
         {
-            Location = new Point(screen.Right - 60, screen.Bottom - 80)
+            Location = ballLocation
         };
+        runningCfg = cfg;
+        detailOpen = false;
         ballForm.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) OnBallDragStart(); };
         ballForm.MouseMove += (s, e) => OnBallDragMove(e);
-        // 已去掉「单击关闭」交互：单击悬浮球不做任何动作，关闭走托盘菜单。
-        ballForm.MouseEnter += (s, e) => ShowCard(cfg);
+        ballForm.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) OnBallMouseUp(); };
+        ballForm.MouseEnter += (s, e) => { if (!detailOpen) ShowCard(cfg); };
         ballForm.Show();
+        // 显示器变化（副屏拔出/分辨率改变）导致球越界时，自动搬回目标屏初始点
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnClockDisplaySettingsChanged;
 
-        // 卡片：控件布局（对齐旧版样式）+ 圆角 Region 去黑边
+        // 卡片：GDI+ 塑料面板 + 三块凸起玻璃瓷片（体积光/高光/接触阴影），不再用扁平 Panel 盒子。
         var cardBg = Theme.FromHex(cfg.bgColor) ?? Theme.Bg;
         var cardFg = Theme.FromHex(cfg.fontColor) ?? Theme.White;
-
-        // 推导三个小盒子的配色（对齐旧版：背景亮→浅灰盒+深字；背景暗→微亮盒+浅字）
-        double lum = 0.299 * cardBg.R + 0.587 * cardBg.G + 0.114 * cardBg.B;
-        Color boxColor, labelColor, valueColor;
-        if (lum >= 128)
-        {
-            boxColor = Color.FromArgb(245, 245, 245);
-            labelColor = Color.FromArgb(120, 120, 120);
-            valueColor = Color.FromArgb(30, 30, 30);
-        }
-        else
-        {
-            boxColor = Color.FromArgb(Math.Min(255, cardBg.R + 18), Math.Min(255, cardBg.G + 18), Math.Min(255, cardBg.B + 18));
-            labelColor = Color.FromArgb(190, 190, 190);
-            valueColor = cardFg;
-        }
-
-        cardForm = new Form
-        {
-            FormBorderStyle = FormBorderStyle.None, StartPosition = FormStartPosition.Manual,
-            ShowInTaskbar = false, TopMost = true, BackColor = cardBg,
-            Size = new Size(272, 200)
-        };
-        Win32.MarkToolWindow(cardForm);   // 卡片不进任务栏 & Alt+Tab
-        SetControlRoundRegion(cardForm, 16);
-
-        // 顶部小字「距离下班还有」
-        var topLbl = new Label
-        {
-            Text = "距离下班还有", Font = new Font("微软雅黑", 8f),
-            ForeColor = cardFg, BackColor = Color.Transparent, AutoSize = true,
-            Location = new Point(18, 9)
-        };
-        cardForm.Controls.Add(topLbl);
-
-        // 大号倒计时 HH:MM:SS
-        timeVal = new Label
-        {
-            Text = "--:--:--", Font = new Font("微软雅黑", 22f, FontStyle.Bold),
-            ForeColor = cardFg, BackColor = Color.Transparent, AutoSize = true,
-            Location = new Point(16, 25)
-        };
-        cardForm.Controls.Add(timeVal);
-
-        // 三个小盒子：周五 / 发薪 / 今天赚了
-        int cardY = 84, cardH1 = 104, cardGap = 8, padX = 12;
-        int cardW1 = (272 - padX * 2 - cardGap * 2) / 3;
-        int x = padX;
-
-        // 每项：顶部标签 / 中间数值字号 / 底部单位
-        var items = new[]
-        {
-            ("周五", 13f, "天"),
-            ("发薪", 13f, "天"),
-            ("今天赚了", 11f, "元"),
-        };
-        for (int i = 0; i < items.Length; i++)
-        {
-            var (top, fsize, unit) = items[i];
-            var box = new Panel
-            {
-                Location = new Point(x, cardY), Size = new Size(cardW1, cardH1), BackColor = boxColor
-            };
-            cardForm.Controls.Add(box);
-            SetControlRoundRegion(box, 10);
-
-            // 顶部标签
-            var tl = new Label
-            {
-                Text = top, Font = new Font("微软雅黑", 8f), ForeColor = labelColor, BackColor = boxColor,
-                Location = new Point(0, 0), Size = new Size(cardW1, 28), TextAlign = ContentAlignment.MiddleCenter, AutoSize = false
-            };
-            box.Controls.Add(tl);
-
-            // 中间数值
-            var tv = new Label
-            {
-                Text = "-", Font = new Font("微软雅黑", fsize, FontStyle.Bold), ForeColor = valueColor, BackColor = boxColor,
-                Location = new Point(0, 36), Size = new Size(cardW1, 28), TextAlign = ContentAlignment.MiddleCenter, AutoSize = false
-            };
-            box.Controls.Add(tv);
-
-            // 底部单位
-            var tu = new Label
-            {
-                Text = unit, Font = new Font("微软雅黑", 8f), ForeColor = labelColor, BackColor = boxColor,
-                Location = new Point(0, 76), Size = new Size(cardW1, 28), TextAlign = ContentAlignment.MiddleCenter, AutoSize = false
-            };
-            box.Controls.Add(tu);
-
-            if (i == 0) friVal = tv;
-            else if (i == 1) payVal = tv;
-            else earnVal = tv;
-
-            x += cardW1 + cardGap;
-        }
+        ClockCardRenderer.DerivePalette(cardBg, cardFg, out var boxColor, out var labelColor, out var valueColor);
+        cardForm = new ClockCardForm(cardBg, cardFg, boxColor, labelColor, valueColor);
+        detailForm = new ClockDetailForm(cardBg, cardFg, boxColor, labelColor, valueColor);
 
         timer = new System.Windows.Forms.Timer { Interval = 200 };
         timer.Tick += (s, e) =>
         {
             if (ballForm == null || ballForm.IsDisposed) { StopClock(); return; }
-            // 检测鼠标是否离开球体区域（用于收起卡片）
+            var live = runningCfg ?? cfg;
+            if (detailOpen)
+            {
+                if (!IsMouseOverBall() && !IsMouseOverDetail()) HideDetail();
+                else
+                {
+                    UpdateDetailDisplay(live);
+                    PositionDetail();
+                }
+                return;
+            }
             if (!IsMouseOverBall() && cardForm != null && cardForm.Visible)
                 cardForm.Visible = false;
             if (cardForm != null && cardForm.Visible)
             {
-                UpdateCardDisplay(cfg);
+                UpdateCardDisplay(live);
                 PositionCard();
             }
         };
@@ -368,29 +301,113 @@ public class ClockPage
 
     private static void OnBallDragStart()
     {
+        ballDownScreen = Cursor.Position;
+        ballDragged = false;
         ballDragOffset = new Point(Cursor.Position.X - ballForm!.Left, Cursor.Position.Y - ballForm.Top);
     }
 
     private static void OnBallDragMove(MouseEventArgs e)
     {
         if (ballForm == null || e.Button != MouseButtons.Left) return;
+        if (!ballDragged)
+        {
+            int dx = Cursor.Position.X - ballDownScreen.X;
+            int dy = Cursor.Position.Y - ballDownScreen.Y;
+            if (dx * dx + dy * dy > 25) ballDragged = true;
+            else return;
+        }
         ballForm.Location = new Point(Cursor.Position.X - ballDragOffset.X, Cursor.Position.Y - ballDragOffset.Y);
-        (ballForm as AlphaForm)?.Submit();   // 分层窗体移动后重新提交画布，确保球随窗口位置同步
+        (ballForm as AlphaForm)?.Submit();
+        if (detailOpen) PositionDetail();
+        else if (cardForm != null && cardForm.Visible) PositionCard();
+    }
+
+    private static void OnBallMouseUp()
+    {
+        if (ballDragged) SaveBallPosition();
+        else ToggleDetail();
+    }
+
+    private static void ToggleDetail()
+    {
+        if (runningCfg == null) return;
+        if (detailOpen) HideDetail(showHoverIfOverBall: true);
+        else ShowDetail(runningCfg);
+    }
+
+    private static void ShowDetail(ClockConfig cfg)
+    {
+        if (detailForm == null || detailForm.IsDisposed) return;
+        if (cardForm != null) cardForm.Visible = false;
+        detailOpen = true;
+        UpdateDetailDisplay(cfg);
+        PositionDetail();
+        detailForm.Show();
+        detailForm.Render();
+        ballForm?.BringToFront();
+    }
+
+    private static void HideDetail(bool showHoverIfOverBall = false)
+    {
+        detailOpen = false;
+        if (detailForm != null && !detailForm.IsDisposed) detailForm.Visible = false;
+        if (showHoverIfOverBall && IsMouseOverBall() && runningCfg != null)
+            ShowCard(runningCfg);
+    }
+
+    /// <summary>把悬浮球位置写入工作钟配置（拖动结束 / 断屏搬回后调用，实现位置记忆）。</summary>
+    private static void SaveBallPosition()
+    {
+        try
+        {
+            if (ballForm == null || ballForm.IsDisposed) return;
+            var cfg = ConfigService.LoadClockConfig();
+            if (cfg == null) return;
+            cfg.ballX = ballForm.Left;
+            cfg.ballY = ballForm.Top;
+            ConfigService.SaveClockConfig(cfg);
+        }
+        catch { /* 记忆失败不影响主流程 */ }
+    }
+
+    private static void OnClockDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // SystemEvents 回调在非 UI 线程，需 marshal 回 UI 线程再操作窗体
+        var ball = ballForm;
+        if (ball == null || ball.IsDisposed || !ball.IsHandleCreated) return;
+        try
+        {
+            ball.BeginInvoke(new Action(() =>
+            {
+                if (ballForm == null || ballForm.IsDisposed) return;
+                if (!ScreenHelper.IsVisiblePosition(ballForm.Location, ballForm.Width, ballForm.Height))
+                {
+                    ballForm.Location = ScreenHelper.GetSpawnPoint(ballForm.Width, ballForm.Height, 8, 28);
+                    (ballForm as AlphaForm)?.Submit();
+                    SaveBallPosition();
+                    if (detailOpen) PositionDetail();
+                    else if (cardForm != null && cardForm.Visible) PositionCard();
+                }
+            }));
+        }
+        catch { /* 窗体已销毁时忽略 */ }
     }
 
     private static void ShowCard(ClockConfig cfg)
     {
+        if (detailOpen) return;
         if (cardForm == null || cardForm.IsDisposed) return;
         UpdateCardDisplay(cfg);
         PositionCard();
         cardForm.Show();
+        cardForm.Render();
         ballForm?.BringToFront();
     }
 
     private static void PositionCard()
     {
         if (ballForm == null || cardForm == null) return;
-        var screen = Screen.PrimaryScreen!.WorkingArea;
+        var screen = Screen.FromControl(ballForm).WorkingArea;   // 按球所在屏夹取（副屏上卡片不再被拉回主屏）
         // 卡片在球的正上方（可偏上，不一定是正上方），与球水平居中
         int x = ballForm.Left + (ballForm.Width - cardForm.Width) / 2;
         // 越界则贴边
@@ -400,7 +417,10 @@ public class ClockPage
         int y = ballForm.Top - cardForm.Height - 8;
         if (y < screen.Top) y = ballForm.Bottom + 8;
         if (y + cardForm.Height > screen.Bottom) y = screen.Bottom - cardForm.Height;
-        cardForm.Location = new Point(x, y);
+        var loc = new Point(x, y);
+        if (cardForm.Location == loc) return;
+        cardForm.Location = loc;
+        cardForm.Submit();
     }
 
     private static bool IsMouseOverBall()
@@ -411,91 +431,65 @@ public class ClockPage
         return r.Contains(Cursor.Position);
     }
 
-    /// <summary>刷新卡片数值（对齐旧版：大倒计时 + 三个纯数字）。</summary>
+    private static bool IsMouseOverDetail()
+    {
+        if (detailForm == null || detailForm.IsDisposed || !detailForm.Visible) return false;
+        var r = detailForm.Bounds;
+        r.Inflate(14, 14);
+        return r.Contains(Cursor.Position);
+    }
+
+    private static ClockCardRenderer.Snapshot ToRenderSnap(ClockConfig cfg, Color bg, Color fg, Color box, Color label, Color value)
+    {
+        var s = ClockService.Compute(cfg);
+        return new ClockCardRenderer.Snapshot(
+            bg, fg, box, label, value,
+            s.Caption, s.TimeText, s.Progress,
+            s.RestDays, s.PaydayDays, s.TodayEarned, s.WeekEarned, s.MonthEarned);
+    }
+
     private static void UpdateCardDisplay(ClockConfig cfg)
     {
-        if (timeVal == null) return;
-
-        // 大号倒计时 HH:MM:SS（休息日/已下班显示 00:00:00）
-        timeVal.Text = GetOffWorkCountdown(cfg);
-
-        if (friVal != null) friVal.Text = GetFridayDays();
-        if (payVal != null) payVal.Text = GetPaydayDays(cfg);
-        if (earnVal != null) earnVal.Text = GetEarned(cfg).ToString("N2");
+        if (cardForm == null || cardForm.IsDisposed) return;
+        cardForm.SetSnapshot(ToRenderSnap(cfg, cardForm.Bg, cardForm.Fg, cardForm.Box, cardForm.LabelColor, cardForm.ValueColor));
     }
 
-    // ---- 与旧版 Get-ClockXxx 对齐的计算（纯数字） ----
-    private static string GetOffWorkCountdown(ClockConfig cfg)
+    private static void UpdateDetailDisplay(ClockConfig cfg)
     {
-        var now = DateTime.Now;
-        if (!IsWorkDay(cfg)) return "00:00:00";
-        var end = ParseTodayTime(cfg.workEnd);
-        if (now >= end) return "00:00:00";
-        var ts = end - now;
-        return $"{ts.Hours:D2}:{ts.Minutes:D2}:{ts.Seconds:D2}";
+        if (detailForm == null || detailForm.IsDisposed) return;
+        detailForm.SetSnapshot(ToRenderSnap(cfg, detailForm.Bg, detailForm.Fg, detailForm.Box, detailForm.LabelColor, detailForm.ValueColor));
     }
 
-    private static bool IsWorkDay(ClockConfig cfg)
+    private static void PositionDetail()
     {
-        var dayName = DateTime.Now.DayOfWeek switch
-        {
-            DayOfWeek.Monday => "周一", DayOfWeek.Tuesday => "周二", DayOfWeek.Wednesday => "周三",
-            DayOfWeek.Thursday => "周四", DayOfWeek.Friday => "周五", DayOfWeek.Saturday => "周六",
-            _ => "周日"
-        };
-        return cfg.workDays.Contains(dayName);
-    }
-
-    private static DateTime ParseTodayTime(string hhmm)
-    {
-        if (TimeSpan.TryParse(hhmm, out var ts)) return DateTime.Today.Add(ts);
-        return DateTime.Today;
-    }
-
-    private static string GetFridayDays()
-    {
-        var now = DateTime.Now;
-        var diff = ((int)DayOfWeek.Friday - (int)now.DayOfWeek + 7) % 7;
-        return diff.ToString();
-    }
-
-    private static string GetPaydayDays(ClockConfig cfg)
-    {
-        var now = DateTime.Now;
-        var pay = Math.Clamp(cfg.payday, 1, 28);
-        var daysInMonth = DateTime.DaysInMonth(now.Year, now.Month);
-        var target = Math.Min(pay, daysInMonth);
-        var thisMonth = new DateTime(now.Year, now.Month, target);
-        if (now.Date <= thisMonth) return (thisMonth - now.Date).Days.ToString();
-        var nextMonth = now.AddMonths(1);
-        var dim = DateTime.DaysInMonth(nextMonth.Year, nextMonth.Month);
-        var target2 = Math.Min(pay, dim);
-        var next = new DateTime(nextMonth.Year, nextMonth.Month, target2);
-        return (next - now.Date).Days.ToString();
-    }
-
-    private static double GetEarned(ClockConfig cfg)
-    {
-        var now = DateTime.Now;
-        if (!IsWorkDay(cfg)) return 0.0;
-        var start = ParseTodayTime(cfg.workStart);
-        var end = ParseTodayTime(cfg.workEnd);
-        var total = (end - start).TotalSeconds;
-        if (total <= 0) return 0.0;
-        if (now <= start) return 0.0;
-        if (now >= end) return cfg.dailyIncome;
-        return cfg.dailyIncome * (now - start).TotalSeconds / total;
+        if (ballForm == null || detailForm == null) return;
+        var screen = Screen.FromControl(ballForm).WorkingArea;
+        int x = ballForm.Left + (ballForm.Width - detailForm.Width) / 2;
+        if (x < screen.Left) x = screen.Left;
+        if (x + detailForm.Width > screen.Right) x = screen.Right - detailForm.Width;
+        int y = ballForm.Top - detailForm.Height - 8;
+        if (y < screen.Top) y = ballForm.Bottom + 8;
+        if (y + detailForm.Height > screen.Bottom) y = screen.Bottom - detailForm.Height;
+        var loc = new Point(x, y);
+        if (detailForm.Location == loc) return;
+        detailForm.Location = loc;
+        detailForm.Submit();
     }
 
     /// <summary>关闭工作钟悬浮球（托盘可跨实例直接调用）。</summary>
     public static void StopClock()
     {
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnClockDisplaySettingsChanged;
         try { timer?.Stop(); timer?.Dispose(); } catch { }
         timer = null;
+        detailOpen = false;
+        runningCfg = null;
         try { ballForm?.Close(); } catch { }
         try { cardForm?.Close(); } catch { }
+        try { detailForm?.Close(); } catch { }
         ballForm = null;
         cardForm = null;
+        detailForm = null;
     }
 
     /// <summary>
@@ -520,34 +514,76 @@ public class ClockPage
         }
     }
 
+    /// <summary>
+    /// 工作钟悬停卡片：ClockCardRenderer 绘制的塑料面板，分层窗体承载阴影与抗锯齿圆角。
+    /// </summary>
+    private sealed class ClockCardForm : AlphaForm
+    {
+        public Color Bg { get; }
+        public Color Fg { get; }
+        public Color Box { get; }
+        public Color LabelColor { get; }
+        public Color ValueColor { get; }
+        private ClockCardRenderer.Snapshot snap;
+
+        public ClockCardForm(Color bg, Color fg, Color box, Color label, Color value)
+        {
+            Bg = bg; Fg = fg; Box = box; LabelColor = label; ValueColor = value;
+            snap = new ClockCardRenderer.Snapshot(bg, fg, box, label, value,
+                "距离下班还有", "--:--:--", 0f, "-", "-", "-", "-", "-");
+            Size = new Size(ClockCardRenderer.Width, ClockCardRenderer.Height);
+        }
+
+        public void SetSnapshot(ClockCardRenderer.Snapshot next)
+        {
+            if (snap.Equals(next)) return;
+            snap = next;
+            if (IsHandleCreated) Render();
+        }
+
+        public override void Render()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            var copy = snap;
+            RenderFrame(g => new ClockCardRenderer(g).Draw(copy));
+        }
+    }
+
+    private sealed class ClockDetailForm : AlphaForm
+    {
+        public Color Bg { get; }
+        public Color Fg { get; }
+        public Color Box { get; }
+        public Color LabelColor { get; }
+        public Color ValueColor { get; }
+        private ClockCardRenderer.Snapshot snap;
+
+        public ClockDetailForm(Color bg, Color fg, Color box, Color label, Color value)
+        {
+            Bg = bg; Fg = fg; Box = box; LabelColor = label; ValueColor = value;
+            snap = new ClockCardRenderer.Snapshot(bg, fg, box, label, value,
+                "距离下班还有", "--:--:--", 0f, "-", "-", "-", "-", "-");
+            Size = new Size(ClockCardRenderer.DetailWidth, ClockCardRenderer.DetailHeight);
+        }
+
+        public void SetSnapshot(ClockCardRenderer.Snapshot next)
+        {
+            if (snap.Equals(next)) return;
+            snap = next;
+            if (IsHandleCreated) Render();
+        }
+
+        public override void Render()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            var copy = snap;
+            RenderFrame(g => new ClockCardRenderer(g).DrawDetail(copy));
+        }
+    }
+
     // ================= 工具 =================
-    private static GraphicsPath RoundedRect(Rectangle r, int radius)
-    {
-        var path = new GraphicsPath();
-        int d = radius * 2;
-        path.AddArc(r.X, r.Y, d, d, 180, 90);
-        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
 
-    /// <summary>给任意控件设置圆角矩形 Region。</summary>
-    private static void SetControlRoundRegion(Control ctrl, int radius)
-    {
-        int w = ctrl.Width, h = ctrl.Height;
-        if (w <= 0 || h <= 0) return;
-        int r = Math.Min(radius, Math.Min(w, h) / 2);
-        using var path = RoundedRect(new Rectangle(0, 0, w, h), r);
-        ctrl.Region = new Region(path);
-    }
-
-    private static Label MakeLabel(string text, Point loc) => new()
-    {
-        Text = text, Font = Theme.FontLbl, ForeColor = Theme.Sub, BackColor = Theme.Bg,
-        Size = new Size(200, 18), Location = loc
-    };
+    private static Label MakeLabel(string text, Point loc) => Ui.Label(text, loc, 200);
 
     private static string NameToHex(string name)
     {

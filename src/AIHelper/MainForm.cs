@@ -24,6 +24,7 @@ public class MainForm : Form
         BackColor = Theme.Bg;
         // 不置顶：让新打开的窗口（桌宠弹框等）能正常盖在上面，避免互相遮挡无法操作
         Font = new Font("微软雅黑", 10f);
+        ForeColor = Theme.Text;
         // 运行时窗口图标：单文件发布下 ApplicationIcon 只影响 exe 文件图标，
         // 任务栏里"运行中窗口"的图标必须显式设置 Form.Icon 才会生效。
         try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
@@ -34,18 +35,21 @@ public class MainForm : Form
         var panelAiCfg = new AIConfigPage(this).Panel;
         var panelLife = BuildLifePanel();
         var panelCollect = new WeChatCollectPage(this).Panel;
+        var panelImage = new ImageGenPage(this).Panel;
 
         panels["home"] = panelHome;
         panels["tool"] = panelTool;
         panels["ai"] = panelAiCfg;
         panels["life"] = panelLife;
         panels["collect"] = panelCollect;
+        panels["image"] = panelImage;
 
         Controls.Add(panelHome);
         Controls.Add(panelTool);
         Controls.Add(panelAiCfg);
         Controls.Add(panelLife);
         Controls.Add(panelCollect);
+        Controls.Add(panelImage);
 
         ShowPanel("home");
     }
@@ -60,48 +64,31 @@ public class MainForm : Form
     private Panel BuildHomePanel()
     {
         var p = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-
-        var lblTitle = new Label
-        {
-            Text = "AI 助手面板", Font = Theme.FontTitle, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 46), Location = new Point(20, 24),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        p.Controls.Add(lblTitle);
-
-        var lblSub = new Label
-        {
-            Text = "桌面快捷工具 · 一键直达", Font = Theme.FontSub, ForeColor = Theme.Sub,
-            BackColor = Theme.Bg, Size = new Size(430, 26), Location = new Point(20, 70),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        p.Controls.Add(lblSub);
+        p.Controls.Add(Ui.Title("AI 助手", new Point(28, 28)));
+        p.Controls.Add(Ui.Sub("桌面快捷工具 · 一键直达", new Point(28, 64)));
 
         var lblStatus = new Label
         {
             Text = "就绪", Font = Theme.FontSub, ForeColor = Theme.Sub,
-            BackColor = Theme.Bg, Size = new Size(430, 26), Location = new Point(20, 408),
-            TextAlign = ContentAlignment.MiddleCenter
+            BackColor = Color.Transparent, Size = new Size(414, 26), Location = new Point(28, 420),
+            TextAlign = ContentAlignment.MiddleLeft
         };
         p.Controls.Add(lblStatus);
 
-        // AI 配置
-        var btnFolder = MakeButton("AI 配置", Theme.Blue, Theme.BlueH, new Point(45, 106));
+        var btnFolder = Ui.Nav("AI 配置", Theme.Blue, new Point(28, 106), new Size(398, 56));
         btnFolder.Click += (s, e) => ShowPanel("ai");
         p.Controls.Add(btnFolder);
 
-        // 生活
-        var btnLife = MakeButton("生活", Theme.Green, Theme.GreenH, new Point(45, 178));
+        var btnLife = Ui.Nav("生活", Theme.Green, new Point(28, 172), new Size(398, 56));
         btnLife.Click += (s, e) => ShowPanel("life");
         p.Controls.Add(btnLife);
 
-        // 工具
-        var btnTool = MakeButton("工具", Theme.Purple, Theme.PurpleH, new Point(45, 250));
+        var btnTool = Ui.Nav("工具", Theme.Purple, new Point(28, 238), new Size(398, 56));
         btnTool.Click += (s, e) => ShowPanel("tool");
         p.Controls.Add(btnTool);
 
-        // 关闭
-        var btnClose = MakeButton("关闭页面", Theme.Red, Theme.RedH, new Point(45, 322));
+        var btnClose = Ui.Ghost("关闭页面", new Point(28, 314), new Size(398, 48));
+        btnClose.ForeColor = Theme.Red;
         btnClose.Click += (s, e) => Close();
         p.Controls.Add(btnClose);
 
@@ -120,21 +107,8 @@ public class MainForm : Form
         _toolListPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
         p.Controls.Add(_toolListPanel);
 
-        var lblTitle = new Label
-        {
-            Text = "工具", Font = Theme.FontTitle, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 46), Location = new Point(20, 24),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        _toolListPanel.Controls.Add(lblTitle);
-
-        var lblSub = new Label
-        {
-            Text = "请选择要使用的工具", Font = Theme.FontSub, ForeColor = Theme.Sub,
-            BackColor = Theme.Bg, Size = new Size(430, 26), Location = new Point(20, 74),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        _toolListPanel.Controls.Add(lblSub);
+        _toolListPanel.Controls.Add(Ui.Title("工具", new Point(28, 24)));
+        _toolListPanel.Controls.Add(Ui.Sub("请选择要使用的工具", new Point(28, 60)));
 
         // 工具页面（先挂上 6 个工具页，按钮点击切换）
         _toolPages = new Dictionary<string, Panel>
@@ -155,30 +129,24 @@ public class MainForm : Form
         // 6 个按钮（2 列）
         var btns = new[]
         {
-            ("符号替换", Theme.Purple, Theme.PurpleH, new Point(25, 120)),
-            ("JSON 格式化", Theme.Blue, Theme.BlueH, new Point(235, 120)),
-            ("中英标点", Theme.Green, Theme.GreenH, new Point(25, 182)),
-            ("时间戳转换", Theme.Amber, Theme.AmberH, new Point(235, 182)),
-            ("去除转义", Theme.Red, Theme.RedH, new Point(25, 244)),
-            ("去重", Theme.Cyan, Theme.CyanH, new Point(235, 244)),
+            ("符号替换", Theme.Purple, new Point(28, 108)),
+            ("JSON 格式化", Theme.Blue, new Point(236, 108)),
+            ("中英标点", Theme.Green, new Point(28, 172)),
+            ("时间戳转换", Theme.Amber, new Point(236, 172)),
+            ("去除转义", Theme.Red, new Point(28, 236)),
+            ("去重", Theme.Cyan, new Point(236, 236)),
         };
 
-        foreach (var (text, c, ch, loc) in btns)
+        foreach (var (text, accent, loc) in btns)
         {
-            var b = new Button
-            {
-                Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = Theme.White,
-                Font = Theme.FontBtnS, Size = new Size(200, 52), Location = loc, Cursor = Cursors.Hand
-            };
-            b.FlatAppearance.BorderSize = 0;
-            b.MouseEnter += (s, e) => b.BackColor = ch;
-            b.MouseLeave += (s, e) => b.BackColor = c;
+            var b = Ui.Nav(text, accent, loc, new Size(190, 54));
+            b.Font = Theme.FontBtnS;
             string key = text;
             b.Click += (s, e) => ShowTool(key);
             _toolListPanel.Controls.Add(b);
         }
 
-        var btnBack = MakeButton("返回", Theme.Gray, Theme.GrayH, new Point(45, 380), new Size(380, 52));
+        var btnBack = Ui.Ghost("返回", new Point(28, 380), new Size(398, 48));
         btnBack.Click += (s, e) => ShowPanel("home");
         _toolListPanel.Controls.Add(btnBack);
 
@@ -206,29 +174,16 @@ public class MainForm : Form
     {
         var p = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Visible = false };
 
-        var lblTitle = new Label
-        {
-            Text = "生活", Font = Theme.FontTitle, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 46), Location = new Point(20, 24),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        p.Controls.Add(lblTitle);
-
-        var lblSub = new Label
-        {
-            Text = "请选择生活功能", Font = Theme.FontSub, ForeColor = Theme.Sub,
-            BackColor = Theme.Bg, Size = new Size(430, 26), Location = new Point(20, 74),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        p.Controls.Add(lblSub);
+        p.Controls.Add(Ui.Title("生活", new Point(28, 24)));
+        p.Controls.Add(Ui.Sub("请选择生活功能", new Point(28, 60)));
 
         // 数据收集整理（微信）—— 已接入 Python 桥接 + DeepSeek 分析
-        var btnCollect = MakeButton("数据收集整理", Theme.Green, Theme.GreenH, new Point(45, 120));
+        var btnCollect = Ui.Nav("数据收集整理", Theme.Green, new Point(28, 108), new Size(398, 54));
         btnCollect.Click += (s, e) => ShowPanel("collect");
         p.Controls.Add(btnCollect);
 
         // 工作钟
-        var btnClock = MakeButton("工作钟", Theme.Amber, Theme.AmberH, new Point(45, 192));
+        var btnClock = Ui.Nav("工作钟", Theme.Amber, new Point(28, 172), new Size(398, 54));
         btnClock.Click += (s, e) =>
         {
             var clockPage = new ClockPage(this);
@@ -237,7 +192,7 @@ public class MainForm : Form
         p.Controls.Add(btnClock);
 
         // 桌宠
-        var btnPet = MakeButton("桌宠", Theme.Pink, Theme.PinkH, new Point(45, 264));
+        var btnPet = Ui.Nav("桌宠", Theme.Pink, new Point(28, 236), new Size(398, 54));
         btnPet.Click += (s, e) =>
         {
             var petPage = new PetPage(this);
@@ -245,24 +200,15 @@ public class MainForm : Form
         };
         p.Controls.Add(btnPet);
 
-        var btnBack = MakeButton("返回", Theme.Gray, Theme.GrayH, new Point(45, 380), new Size(380, 52));
+        // 生图（文案 → 模板转换 → 生图）
+        var btnImage = Ui.Nav("生图", Theme.Blue, new Point(28, 300), new Size(398, 54));
+        btnImage.Click += (s, e) => ShowPanel("image");
+        p.Controls.Add(btnImage);
+
+        var btnBack = Ui.Ghost("返回", new Point(28, 380), new Size(398, 48));
         btnBack.Click += (s, e) => ShowPanel("home");
         p.Controls.Add(btnBack);
 
         return p;
-    }
-
-    // ================= 通用按钮工厂 =================
-    private Button MakeButton(string text, Color c, Color ch, Point loc, Size? size = null)
-    {
-        var b = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = Theme.White,
-            Font = Theme.FontBtn, Size = size ?? new Size(380, 62), Location = loc, Cursor = Cursors.Hand
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.MouseEnter += (s, e) => b.BackColor = ch;
-        b.MouseLeave += (s, e) => b.BackColor = c;
-        return b;
     }
 }

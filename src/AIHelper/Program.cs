@@ -12,6 +12,21 @@ static class Program
             return;
         }
 
+        // 工作钟卡片离线预览：--clock-card <输出目录>
+        if (args.Length >= 2 && args[0] == "--clock-card")
+        {
+            Pages.ClockCardRenderTest.Run(args[1]);
+            return;
+        }
+
+        // 主界面 UI 预览：--ui-preview <输出目录>
+        if (args.Length >= 2 && args[0] == "--ui-preview")
+        {
+            ApplicationConfiguration.Initialize();
+            UiPreview.Run(args[1]);
+            return;
+        }
+
         // 离线预览：--preview 打开猫+键盘独立预览窗
         if (args.Length >= 1 && args[0] == "--preview")
         {

@@ -15,76 +15,36 @@ public abstract class ToolPageBase
     {
         this.host = host;
         Panel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg };
-
-        var lblTitle = new Label
+        Panel.Controls.Add(new Label
         {
-            Text = title, Font = Theme.FontPanel, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 30), Location = new Point(20, 6),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        Panel.Controls.Add(lblTitle);
+            Text = title, Font = Theme.FontPanel, ForeColor = Theme.Text,
+            BackColor = Color.Transparent, Size = new Size(414, 28), Location = new Point(20, 6),
+            TextAlign = ContentAlignment.MiddleLeft
+        });
     }
 
     /// <summary>返回按钮（固定 200x40，对齐旧脚本）。点击回到工具列表。</summary>
     protected Button MakeBackButton(Point loc)
     {
-        var b = new Button
-        {
-            Text = "返回", FlatStyle = FlatStyle.Flat, BackColor = Theme.Gray, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = new Size(200, 40), Location = loc, Cursor = Cursors.Hand
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.MouseEnter += (s, e) => b.BackColor = Theme.GrayH;
-        b.MouseLeave += (s, e) => b.BackColor = Theme.Gray;
+        var b = Ui.Ghost("返回", loc, new Size(200, 40));
         b.Click += (s, e) => host.ShowToolList();
         return b;
     }
 
     /// <summary>通用按钮（带 hover）。fore 可指定前景色（如复制按钮用黑字）。</summary>
     protected Button MakeButton(string text, Color c, Color ch, Point loc, Size size, Color? fore = null)
-    {
-        var b = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = fore ?? Theme.White,
-            Font = Theme.FontBtnM, Size = size, Location = loc, Cursor = Cursors.Hand
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.MouseEnter += (s, e) => b.BackColor = ch;
-        b.MouseLeave += (s, e) => b.BackColor = c;
-        return b;
-    }
+        => Ui.Button(text, c, ch, loc, size, Theme.FontBtnM, fore ?? Theme.Text);
 
     /// <summary>无 hover 按钮（用于需要手动控制颜色的状态按钮，如标点页）。</summary>
     protected Button MakePlainButton(string text, Color c, Point loc, Size size, Color? fore = null)
-    {
-        var b = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = fore ?? Theme.White,
-            Font = Theme.FontBtnM, Size = size, Location = loc, Cursor = Cursors.Hand
-        };
-        b.FlatAppearance.BorderSize = 0;
-        return b;
-    }
+        => Ui.Button(text, c, c, loc, size, Theme.FontBtnM, fore ?? Theme.Text);
 
-    protected Label MakeLabel(string text, Point loc) => new()
-    {
-        Text = text, Font = Theme.FontLbl, ForeColor = Theme.Sub, BackColor = Theme.Bg,
-        Size = new Size(430, 18), Location = loc
-    };
+    protected Label MakeLabel(string text, Point loc) => Ui.Label(text, loc);
 
-    protected Label MakeTip(Point loc) => new()
-    {
-        Text = "", Font = Theme.FontTip, ForeColor = Theme.Amber, BackColor = Theme.Bg,
-        Size = new Size(430, 18), Location = loc
-    };
+    protected Label MakeTip(Point loc) => Ui.Tip(loc);
 
     /// <summary>深色多行输入/输出框（对齐旧脚本 cInput 底白字）。</summary>
-    protected TextBox MakeInput(Point loc, Size size) => new()
-    {
-        Multiline = true, ScrollBars = ScrollBars.Vertical, Font = Theme.FontLbl,
-        BackColor = Theme.Input, ForeColor = Theme.White, BorderStyle = BorderStyle.FixedSingle,
-        Size = size, Location = loc
-    };
+    protected TextBox MakeInput(Point loc, Size size) => Ui.Input(loc, size, multiline: true);
 }
 
 /// <summary>符号替换页（对齐旧脚本：执行 + 压缩两个按钮）。</summary>
@@ -99,23 +59,13 @@ public class SymbolReplacePage : ToolPageBase
 
         // 原始替换的符号
         Panel.Controls.Add(MakeLabel("原始替换的符号（可选择或自行输入）", new Point(20, 138)));
-        var cmbFrom = new ComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDown, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, FlatStyle = FlatStyle.Flat,
-            Size = new Size(414, 26), Location = new Point(20, 156)
-        };
+        var cmbFrom = Ui.Combo(new Point(20, 156), new Size(414, 26));
         cmbFrom.Items.AddRange(new object[] { "换行【\\n】", "换行 + 回车【\\n\\r】" });
         Panel.Controls.Add(cmbFrom);
 
         // 符号替换后的符号
         Panel.Controls.Add(MakeLabel("符号替换后的符号（可选择或自行输入）", new Point(20, 188)));
-        var cmbTo = new ComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDown, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, FlatStyle = FlatStyle.Flat,
-            Size = new Size(414, 26), Location = new Point(20, 206)
-        };
+        var cmbTo = Ui.Combo(new Point(20, 206), new Size(414, 26));
         cmbTo.Items.AddRange(new object[] { "双引号 + 逗号 + 换行【\",\\n\"】", "逗号 + 换行【,\\n】" });
         Panel.Controls.Add(cmbTo);
 

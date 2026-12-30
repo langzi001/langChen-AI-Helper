@@ -71,7 +71,8 @@ public static class DeepSeekService
     {
         var url = baseUrl.TrimEnd('/');
         if (url.EndsWith("/chat/completions")) return url;
-        if (url.EndsWith("/v1")) return url + "/chat/completions";
+        // /v1：OpenAI 兼容中转；/v4：智谱 BigModel（不再误套 /v1 导致 404）
+        if (url.EndsWith("/v1") || url.EndsWith("/v4")) return url + "/chat/completions";
         return url + "/v1/chat/completions";
     }
 
@@ -79,7 +80,7 @@ public static class DeepSeekService
     public static string BuildModelsEndpoint(string baseUrl)
     {
         var url = baseUrl.TrimEnd('/');
-        if (url.EndsWith("/v1")) return url + "/models";
+        if (url.EndsWith("/v1") || url.EndsWith("/v4")) return url + "/models";
         return url + "/v1/models";
     }
 

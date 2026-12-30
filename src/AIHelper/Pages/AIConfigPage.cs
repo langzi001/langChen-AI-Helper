@@ -22,75 +22,59 @@ public class AIConfigPage
     {
         this.host = host;
         Panel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Visible = false };
-
-        var lblTitle = new Label
-        {
-            Text = "AI 配置", Font = Theme.FontTitle, ForeColor = Theme.White,
-            BackColor = Theme.Bg, Size = new Size(430, 46), Location = new Point(20, 20),
-            TextAlign = ContentAlignment.MiddleCenter
-        };
-        Panel.Controls.Add(lblTitle);
+        Panel.Controls.Add(Ui.Title("AI 配置", new Point(20, 16)));
+        Panel.Controls.Add(Ui.Sub("接口、密钥与默认模型", new Point(20, 50)));
 
         // 名称
-        Panel.Controls.Add(MakeLabel("AI 名称", new Point(20, 78)));
-        cmbName = new ComboBox
-        {
-            DropDownStyle = ComboBoxStyle.DropDown, AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, FlatStyle = FlatStyle.Flat,
-            Size = new Size(414, 26), Location = new Point(20, 96)
-        };
+        Panel.Controls.Add(Ui.Label("AI 名称", new Point(20, 78)));
+        cmbName = Ui.Combo(new Point(20, 96), new Size(414, 26));
+        cmbName.AutoCompleteMode = AutoCompleteMode.SuggestAppend;
+        cmbName.AutoCompleteSource = AutoCompleteSource.ListItems;
         cmbName.SelectedIndexChanged += (s, e) => LoadByName(cmbName.Text);
         Panel.Controls.Add(cmbName);
 
         // 网站
-        Panel.Controls.Add(MakeLabel("网站（API 地址）", new Point(20, 132)));
-        txtUrl = MakeTextBox(new Point(20, 150));
+        Panel.Controls.Add(Ui.Label("网站（API 地址）", new Point(20, 132)));
+        txtUrl = Ui.Input(new Point(20, 150), new Size(414, 26));
         Panel.Controls.Add(txtUrl);
 
         // Key
-        Panel.Controls.Add(MakeLabel("Key", new Point(20, 186)));
-        txtKey = MakeTextBox(new Point(20, 204));
+        Panel.Controls.Add(Ui.Label("Key", new Point(20, 186)));
+        txtKey = Ui.Input(new Point(20, 204), new Size(414, 26));
         Panel.Controls.Add(txtKey);
 
         // 模型名
-        Panel.Controls.Add(MakeLabel("模型名（留空自动探测，或点右侧探测）", new Point(20, 240)));
-        txtModel = MakeTextBox(new Point(20, 258));
+        Panel.Controls.Add(Ui.Label("模型名（留空自动探测，或点右侧探测）", new Point(20, 240)));
+        txtModel = Ui.Input(new Point(20, 258), new Size(270, 26));
         Panel.Controls.Add(txtModel);
 
-        var btnDetect = MakeButton("探测模型", Theme.Cyan, Theme.CyanH, new Point(302, 258), new Size(132, 26));
+        var btnDetect = Ui.Button("探测模型", Theme.Cyan, Theme.CyanH, new Point(302, 256), new Size(132, 30));
         Panel.Controls.Add(btnDetect);
 
         // 默认
         chkDefault = new CheckBox
         {
-            Text = "设为默认 AI", Font = Theme.FontLbl, ForeColor = Theme.White, BackColor = Theme.Bg,
+            Text = "设为默认 AI", Font = Theme.FontLbl, ForeColor = Theme.Text, BackColor = Theme.Bg,
             Size = new Size(200, 24), Location = new Point(20, 294)
         };
         Panel.Controls.Add(chkDefault);
 
         // 确认
-        var btnSave = MakeButton("确认配置", Theme.Green, Theme.GreenH, new Point(20, 326), new Size(414, 40));
+        var btnSave = Ui.Button("确认配置", Theme.Green, Theme.GreenH, new Point(20, 326), new Size(414, 40));
         Panel.Controls.Add(btnSave);
 
         // 列表
-        Panel.Controls.Add(MakeLabel("已配置的 AI：", new Point(20, 378)));
-        txtList = new TextBox
-        {
-            Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = Theme.FontLbl,
-            BackColor = Theme.Input, ForeColor = Theme.White, BorderStyle = BorderStyle.FixedSingle,
-            Size = new Size(414, 150), Location = new Point(20, 398)
-        };
+        Panel.Controls.Add(Ui.Label("已配置的 AI：", new Point(20, 378)));
+        txtList = Ui.Input(new Point(20, 398), new Size(414, 150), multiline: true);
+        txtList.ReadOnly = true;
         Panel.Controls.Add(txtList);
 
-        lblTip = new Label
-        {
-            Text = "", Font = Theme.FontTip, ForeColor = Theme.Amber, BackColor = Theme.Bg,
-            Size = new Size(430, 30), Location = new Point(20, 552), TextAlign = ContentAlignment.MiddleCenter
-        };
+        lblTip = Ui.Tip(new Point(20, 552), 414);
+        lblTip.Size = new Size(414, 30);
+        lblTip.TextAlign = ContentAlignment.MiddleLeft;
         Panel.Controls.Add(lblTip);
 
-        var btnBack = MakeButton("返回", Theme.Gray, Theme.GrayH, new Point(20, 586), new Size(414, 40));
+        var btnBack = Ui.Ghost("返回", new Point(20, 586), new Size(414, 40));
         btnBack.Click += (s, e) => host.ShowPanel("home");
         Panel.Controls.Add(btnBack);
 
@@ -211,28 +195,4 @@ public class AIConfigPage
         txtList.Text = sb.ToString();
     }
 
-    private Label MakeLabel(string text, Point loc) => new()
-    {
-        Text = text, Font = Theme.FontLbl, ForeColor = Theme.Sub, BackColor = Theme.Bg,
-        Size = new Size(430, 18), Location = loc
-    };
-
-    private TextBox MakeTextBox(Point loc) => new()
-    {
-        Font = Theme.FontLbl, BackColor = Theme.Input, ForeColor = Theme.White,
-        BorderStyle = BorderStyle.FixedSingle, Size = new Size(414, 26), Location = loc
-    };
-
-    private Button MakeButton(string text, Color c, Color ch, Point loc, Size size)
-    {
-        var btn = new Button
-        {
-            Text = text, FlatStyle = FlatStyle.Flat, BackColor = c, ForeColor = Theme.White,
-            Font = Theme.FontBtnM, Size = size, Location = loc, Cursor = Cursors.Hand
-        };
-        btn.FlatAppearance.BorderSize = 0;
-        btn.MouseEnter += (s, e) => btn.BackColor = ch;
-        btn.MouseLeave += (s, e) => btn.BackColor = c;
-        return btn;
-    }
 }

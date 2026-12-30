@@ -13,6 +13,7 @@ public class AiConfigItem
     public string baseUrl { get; set; } = "";
     public string key { get; set; } = "";        // 加密后的 key
     public string model { get; set; } = "";      // 模型名（可为空，为空时自动探测）
+    public string imageModel { get; set; } = ""; // 生图模型名（如 Kwai-Kolors/Kolors、cogview-4；可空，生图页自动记忆）
     public bool isDefault { get; set; }
 }
 
@@ -28,10 +29,17 @@ public class ClockConfig
     public List<string> workDays { get; set; } = new();
     public string workStart { get; set; } = "09:00";
     public string workEnd { get; set; } = "18:00";
+    /// <summary>午休开始；空或与结束相同表示不计午休。</summary>
+    public string lunchStart { get; set; } = "12:00";
+    /// <summary>午休结束。</summary>
+    public string lunchEnd { get; set; } = "13:00";
     public string fontColor { get; set; } = "#FFFFFF";
     public string bgColor { get; set; } = "#1E293B";
     public int payday { get; set; } = 10;
     public double dailyIncome { get; set; } = 500;
+    /// <summary>悬浮球位置记忆（左上角坐标；int.MinValue = 未设置，用默认初始点）。</summary>
+    public int ballX { get; set; } = int.MinValue;
+    public int ballY { get; set; } = int.MinValue;
 }
 
 /// <summary>桌宠配置。</summary>
@@ -41,6 +49,9 @@ public class PetConfig
     public string scene { get; set; } = "normal";
     /// <summary>宠物大小（30/60/100，表示当前大小的百分比；缺省 100）。</summary>
     public int size { get; set; } = 100;
+    /// <summary>桌宠位置记忆（左上角坐标；int.MinValue = 未设置，用默认初始点）。</summary>
+    public int posX { get; set; } = int.MinValue;
+    public int posY { get; set; } = int.MinValue;
 }
 
 /// <summary>

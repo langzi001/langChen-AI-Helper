@@ -18,7 +18,7 @@ public class UnescapePage : ToolPageBase
         var flp = new FlowLayoutPanel
         {
             Location = new Point(20, 160), Size = new Size(414, 60),
-            FlowDirection = FlowDirection.LeftToRight, WrapContents = true, BackColor = Theme.Bg
+            FlowDirection = FlowDirection.LeftToRight, WrapContents = true, BackColor = Color.Transparent
         };
         Panel.Controls.Add(flp);
 
@@ -26,7 +26,7 @@ public class UnescapePage : ToolPageBase
         {
             var cb = new CheckBox
             {
-                Text = text, AutoSize = true, BackColor = Theme.Bg, ForeColor = Theme.White,
+                Text = text, AutoSize = true, BackColor = Theme.Bg, ForeColor = Theme.Text,
                 Checked = true
             };
             return cb;
