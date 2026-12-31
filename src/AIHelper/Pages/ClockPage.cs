@@ -62,10 +62,7 @@ public class ClockPage
         LoadConfigForm();
         host.ShowPanel("life");
         // 配置页作为独立窗体弹出更直观
-        var dlg = new Form
-        {
-            Text = "工作钟配置", Size = new Size(470, 700),
-        };
+        var dlg = new Form { Size = new Size(470, 700) };
         Ui.StyleDialog(dlg);
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
@@ -74,7 +71,7 @@ public class ClockPage
         dlg.Controls.Add(panelConfig);
 
         dlg.FormClosed += (s, e) => { /* 弹窗关闭，panel 不归位（下次重建） */ };
-        dlg.ShowDialog(host);
+        Ui.ShowChild(host, dlg);
     }
 
     private Panel BuildConfigPanel()

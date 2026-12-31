@@ -17,7 +17,7 @@ public sealed class CatKeyboardForm : Form
     public CatKeyboardForm(string type = "黄粽子")
     {
         palette = CatPalette.For(type);
-        Text = "猫 + 键盘";
+        Text = AIHelper.Common.Ui.AppTitle;
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         ClientSize = new Size(420, 520);

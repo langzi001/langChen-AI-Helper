@@ -15,31 +15,18 @@ public class PetPage
         this.host = host;
     }
 
-    /// <summary>新窗口置顶：非模态显示后立即激活到最前，确保新页面盖在其他窗口上面。</summary>
-    private static void ShowOnTop(Form dlg)
-    {
-        dlg.TopMost = true;
-        dlg.Show();
-        dlg.Activate();
-        dlg.BringToFront();
-    }
-
     /// <summary>显示桌宠入口（从生活板块进入）。</summary>
     public void ShowEntry()
     {
-        var dlg = new Form
-        {
-            Text = "桌宠", Size = new Size(470, 420),
-        };
+        var dlg = new Form { Size = new Size(470, 420) };
         Ui.StyleDialog(dlg);
-        dlg.TopMost = true;   // 新窗口置顶，盖在其他窗口上面
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
         dlg.Controls.Add(Ui.Title("桌宠", new Point(28, 20)));
         dlg.Controls.Add(Ui.Sub("配置、召唤或关闭桌面宠物", new Point(28, 54)));
 
         var btnCfg = Ui.Nav("宠物配置", Theme.Blue, new Point(28, 96), new Size(398, 54));
-        btnCfg.Click += (s, e) => ShowPetConfig();
+        btnCfg.Click += (s, e) => ShowPetConfig(dlg);
         dlg.Controls.Add(btnCfg);
 
         var btnSummon = Ui.Nav("召唤宠物", Theme.Pink, new Point(28, 160), new Size(398, 54));
@@ -54,18 +41,13 @@ public class PetPage
         btnBack.Click += (s, e) => dlg.Close();
         dlg.Controls.Add(btnBack);
 
-        // 非模态：桌宠弹框与主面板互相独立，不阻塞主面板操作；新窗口置顶
-        ShowOnTop(dlg);
+        Ui.ShowChild(host, dlg);
     }
 
-    private void ShowPetConfig()
+    private void ShowPetConfig(Form parent)
     {
-        var dlg = new Form
-        {
-            Text = "宠物配置", Size = new Size(470, 470),
-        };
+        var dlg = new Form { Size = new Size(470, 470) };
         Ui.StyleDialog(dlg);
-        dlg.TopMost = true;   // 新窗口置顶，盖在其他窗口上面
         Win32.MarkToolWindow(dlg);   // 不占任务栏 & 不进 Alt+Tab
 
         dlg.Controls.Add(Ui.Title("宠物配置", new Point(20, 10), 414));
@@ -152,8 +134,7 @@ public class PetPage
         btnBack.Click += (s, e) => dlg.Close();
         dlg.Controls.Add(btnBack);
 
-        // 非模态：宠物配置弹框与桌宠入口、主面板互相独立，不阻塞操作；新窗口置顶
-        ShowOnTop(dlg);
+        Ui.ShowChild(parent, dlg);
     }
 
     private void Summon()

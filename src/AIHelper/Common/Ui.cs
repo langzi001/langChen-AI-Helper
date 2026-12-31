@@ -236,14 +236,34 @@ public static class Ui
         g.FillPolygon(b, pts);
     }
 
+    public const string AppTitle = "深辰 AI";
+
     public static void StyleDialog(Form dlg)
     {
+        dlg.Text = AppTitle;
         dlg.BackColor = Theme.Bg;
         dlg.ForeColor = Theme.Text;
         dlg.Font = new Font("微软雅黑", 10f);
         dlg.FormBorderStyle = FormBorderStyle.FixedSingle;
         dlg.MaximizeBox = false;
         dlg.StartPosition = FormStartPosition.CenterScreen;
+        try { dlg.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
+    }
+
+    /// <summary>打开子窗时隐藏父窗；子窗关闭后再把父窗唤回。</summary>
+    public static void ShowChild(Form parent, Form child)
+    {
+        child.Text = AppTitle;
+        try { if (parent.Icon != null) child.Icon = parent.Icon; } catch { }
+        parent.Hide();
+        child.FormClosed += (_, _) =>
+        {
+            if (parent.IsDisposed) return;
+            parent.Show();
+            parent.Activate();
+            parent.BringToFront();
+        };
+        child.Show();
     }
 
     public static void StylePage(Panel p)

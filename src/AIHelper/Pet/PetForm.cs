@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Drawing.Text;
 using System.Linq;
 using System.Runtime.InteropServices;
 using AIHelper.Common;
@@ -503,46 +504,133 @@ public class PetForm : AlphaForm
         float life = dt / 900f;
         if (life >= 1f) { bubbleText = null; return; }
 
-        // 前 15% 淡入，之后线性淡出
         float alpha = life < 0.15f ? life / 0.15f : 1f - (life - 0.15f) / 0.85f;
         if (alpha <= 0.01f) return;
-        // 上浮：淡出阶段向上漂移
         float rise = life < 0.15f ? 0f : (life - 0.15f) / 0.85f * 22f * scale;
-        float cx = bubbleX;
-        float cy = bubbleY - rise;
+        PaintKeyBubble(g, bubbleText, bubbleX, bubbleY - rise, scale, alpha, Width, Height);
+    }
 
-        int padX = (int)Math.Round(9f * scale);
-        int padY = (int)Math.Round(5f * scale);
-        float radius = 8f * scale;
-        using var font = new Font("黑体", Math.Max(6f, 9f * scale), FontStyle.Bold);
-        var sz = g.MeasureString(bubbleText, font);
-        float w = sz.Width + padX * 2;
-        float h = sz.Height + padY * 2;
+    /// <summary>立体键帽气泡：实心底 + 描边字，分层窗体上字母不发糊。</summary>
+    internal static void PaintKeyBubble(Graphics g, string text, float cx, float cy, float scale, float alpha, float canvasW, float canvasH)
+    {
+        if (string.IsNullOrEmpty(text) || alpha <= 0.01f) return;
+        scale = Math.Max(0.55f, scale);
+        bool shortKey = text.Length <= 2;
+        float fontPx = shortKey ? Math.Clamp(14f * scale, 12f, 20f) : Math.Clamp(11f * scale, 10f, 15f);
+
+        using var font = new Font("微软雅黑", fontPx, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var sf = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
+        };
+        var sz = g.MeasureString(text, font, PointF.Empty, sf);
+        float padX = shortKey ? 8f * scale : 7.5f * scale;
+        float padY = 5f * scale;
+        float w = Math.Max(shortKey ? 26f * scale : 40f * scale, sz.Width + padX * 2f);
+        float h = Math.Max(22f * scale, sz.Height + padY * 2f);
+        float radius = Math.Min(h * 0.30f, 7f * scale);
+        float depth = Math.Max(2f, 2.6f * scale);
+        float tailH = 6f * scale;
+        float tailW = 8f * scale;
+
         float x = cx - w / 2f;
         float y = cy - h / 2f;
+        if (canvasW > 8) x = Math.Clamp(x, 3f, Math.Max(3f, canvasW - w - 3f));
+        if (canvasH > 8) y = Math.Clamp(y, 3f, Math.Max(3f, canvasH - h - tailH - depth - 3f));
 
-        int a = (int)Math.Clamp(alpha * 255f, 0f, 255f);
-        // 柔和阴影（底部偏移）
-        float shadowOff = 2f * scale;
-        using (var shadow = new SolidBrush(Color.FromArgb((int)(70 * alpha), 0, 0, 0)))
-            g.FillPath(shadow, RoundedRect(new RectangleF(x + shadowOff, y + shadowOff + 1, w, h), radius));
-        // 白底圆角 + 黑边
-        var rect = new RectangleF(x, y, w, h);
-        using var path = RoundedRect(rect, radius);
-        using (var bg = new SolidBrush(Color.FromArgb(a, 252, 252, 252)))
-            g.FillPath(bg, path);
-        using (var border = new Pen(Color.FromArgb(a, 40, 40, 40), 1.3f * scale))
-            g.DrawPath(border, path);
-        // 文字
-        using var textBrush = new SolidBrush(Color.FromArgb(a, 25, 25, 25));
-        var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-        g.DrawString(bubbleText, font, textBrush, new RectangleF(x, y, w, h), sf);
+        int a = (int)Math.Clamp(alpha * 255f, 0, 255f);
+        var top = new RectangleF(x, y, w, h);
+        var side = new RectangleF(x, y + depth, w, h);
+
+        var oldSmooth = g.SmoothingMode;
+        var oldHint = g.TextRenderingHint;
+        var oldPixel = g.PixelOffsetMode;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+        using (var sh = RoundedRect(new RectangleF(x + 1.2f * scale, y + depth + 2.4f * scale, w, h + tailH * 0.35f), radius))
+        using (var sb = new SolidBrush(Color.FromArgb((int)(72 * alpha), 8, 10, 16)))
+            g.FillPath(sb, sh);
+
+        using (var sidePath = RoundedRect(side, radius))
+        using (var sideBrush = new SolidBrush(Color.FromArgb(a, 148, 163, 184)))
+            g.FillPath(sideBrush, sidePath);
+
+        float tx = x + w / 2f;
+        float ty = side.Bottom - 1f;
+        var tail = new[]
+        {
+            new PointF(tx - tailW / 2f, ty - 0.5f * scale),
+            new PointF(tx + tailW / 2f, ty - 0.5f * scale),
+            new PointF(tx, ty + tailH),
+        };
+        using (var tbrush = new SolidBrush(Color.FromArgb(a, 148, 163, 184)))
+            g.FillPolygon(tbrush, tail);
+
+        using var face = RoundedRect(top, radius);
+        using (var fill = new LinearGradientBrush(
+            new PointF(top.X, top.Y),
+            new PointF(top.X, top.Bottom),
+            Color.FromArgb(a, 255, 255, 255),
+            Color.FromArgb(a, 226, 232, 240)))
+            g.FillPath(fill, face);
+
+        using (var shine = new GraphicsPath())
+        {
+            shine.AddEllipse(top.X + w * 0.08f, top.Y - h * 0.35f, w * 0.84f, h * 0.7f);
+            var oldClip = g.Clip;
+            using (var clip = new Region(face))
+            {
+                g.SetClip(clip, CombineMode.Intersect);
+                using var pg = new PathGradientBrush(shine)
+                {
+                    CenterPoint = new PointF(top.X + w * 0.38f, top.Y + h * 0.12f),
+                    CenterColor = Color.FromArgb((int)(90 * alpha), 255, 255, 255),
+                };
+                pg.SurroundColors = new[] { Color.FromArgb(0, 255, 255, 255) };
+                g.FillPath(pg, shine);
+            }
+            g.Clip = oldClip;
+        }
+
+        using (var edge = new Pen(Color.FromArgb(a, 71, 85, 105), Math.Max(1f, 1.15f * scale)))
+            g.DrawPath(edge, face);
+        using (var rim = new Pen(Color.FromArgb((int)(140 * alpha), 255, 255, 255), 1f))
+        {
+            var inset = top;
+            inset.Inflate(-1.2f * scale, -1.2f * scale);
+            using var ip = RoundedRect(inset, Math.Max(2f, radius - 1.2f * scale));
+            g.DrawPath(rim, ip);
+        }
+
+        var textRect = new RectangleF(top.X, top.Y - 0.5f * scale, top.Width, top.Height);
+        float em = font.SizeInPoints * g.DpiY / 72f;
+        using (var gp = new GraphicsPath())
+        {
+            gp.AddString(text, font.FontFamily, (int)font.Style, em, textRect, sf);
+            using (var halo = new Pen(Color.FromArgb((int)(220 * alpha), 255, 255, 255), Math.Max(1.6f, 1.9f * scale)))
+            {
+                halo.LineJoin = LineJoin.Round;
+                g.DrawPath(halo, gp);
+            }
+            using var ink = new SolidBrush(Color.FromArgb(a, 15, 23, 42));
+            g.FillPath(ink, gp);
+        }
+
+        g.SmoothingMode = oldSmooth;
+        g.TextRenderingHint = oldHint;
+        g.PixelOffsetMode = oldPixel;
     }
 
     private static GraphicsPath RoundedRect(RectangleF r, float radius)
     {
         var path = new GraphicsPath();
-        float d = radius * 2;
+        float d = Math.Max(1f, radius * 2f);
+        if (d > r.Width) d = r.Width;
+        if (d > r.Height) d = r.Height;
         path.AddArc(r.X, r.Y, d, d, 180, 90);
         path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);

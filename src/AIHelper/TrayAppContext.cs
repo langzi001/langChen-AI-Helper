@@ -17,6 +17,7 @@ public sealed class TrayAppContext : ApplicationContext
     private readonly ContextMenuStrip menu;
     private readonly ToolStripMenuItem mPet;
     private readonly ToolStripMenuItem mClock;
+    private readonly HotkeyHost hotkey;
 
     private MainForm? mainForm;
     private bool exiting;
@@ -54,6 +55,22 @@ public sealed class TrayAppContext : ApplicationContext
             Visible = true
         };
         trayIcon.DoubleClick += (s, e) => ShowMainForm();
+
+        hotkey = new HotkeyHost();
+        hotkey.Pressed += ShowToolList;
+        if (!hotkey.Registered)
+        {
+            try
+            {
+                trayIcon.ShowBalloonTip(4000, "AI 助手",
+                    "Ctrl+Shift+Q 已被其它程序占用，快捷键未生效。", ToolTipIcon.Warning);
+            }
+            catch { }
+        }
+        else
+        {
+            trayIcon.Text = "AI 助手（Ctrl+Shift+Q 打开工具）";
+        }
     }
 
     /// <summary>托盘图标：优先 exe 内嵌图标（单文件发布下仍生效），失败回退系统图标。</summary>
@@ -67,6 +84,13 @@ public sealed class TrayAppContext : ApplicationContext
         {
             return null;
         }
+    }
+
+    /// <summary>全局热键：显示主窗并切到工具列表。</summary>
+    private void ShowToolList()
+    {
+        ShowMainForm();
+        try { mainForm?.ShowToolList(); } catch { }
     }
 
     /// <summary>打开（或重新显示）主页面。</summary>
@@ -147,6 +171,7 @@ public sealed class TrayAppContext : ApplicationContext
         try { PetManager.Stop(); } catch { }
         try { ClockPage.StopClock(); } catch { }
         try { mainForm?.Close(); } catch { }
+        try { hotkey.Pressed -= ShowToolList; hotkey.Dispose(); } catch { }
         trayIcon.Visible = false;
         trayIcon.Dispose();
         trayIconRes?.Dispose();

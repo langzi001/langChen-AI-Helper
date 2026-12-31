@@ -16,7 +16,7 @@ public class MainForm : Form
         AppPaths.EnsureDirs();
         AppPaths.MigrateLegacyConfigOnce();
 
-        Text = "AI 助手面板";
+        Text = Ui.AppTitle;
         Size = new Size(470, 710);
         StartPosition = FormStartPosition.CenterScreen;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -205,7 +205,11 @@ public class MainForm : Form
         btnImage.Click += (s, e) => ShowPanel("image");
         p.Controls.Add(btnImage);
 
-        var btnBack = Ui.Ghost("返回", new Point(28, 380), new Size(398, 48));
+        var btnFate = Ui.Nav("命理", Theme.Purple, new Point(28, 364), new Size(398, 54));
+        btnFate.Click += (s, e) => FatePage.Open(this);
+        p.Controls.Add(btnFate);
+
+        var btnBack = Ui.Ghost("返回", new Point(28, 428), new Size(398, 48));
         btnBack.Click += (s, e) => ShowPanel("home");
         p.Controls.Add(btnBack);
 

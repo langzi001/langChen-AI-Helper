@@ -71,6 +71,8 @@ public static class RenderTest
             cat.Draw(new CatPose { Blink = 0f, TailSway = 0.3f });
             var kb = new KeyboardRenderer(g, slot.KbX, slot.KbY, slot.KbW, slot.KbH);
             kb.Draw();
+            PetForm.PaintKeyBubble(g, "A", W * 0.52f, slot.CatBaseY - 72f, scale, 1f, W, H);
+            PetForm.PaintKeyBubble(g, "Shift", W * 0.28f, slot.CatBaseY - 28f, scale, 1f, W, H);
             bmp.Save(Path.Combine(outDir, "_cat_keyboard.png"), ImageFormat.Png);
         }
     }
